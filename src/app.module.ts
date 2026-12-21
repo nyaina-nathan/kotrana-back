@@ -1,11 +1,46 @@
-import { Module } from '@nestjs/common';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
+import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { AuthenticationModule, type Duration } from '@nestjs/authentication';
+import { AuthModule } from './auth/auth.module.js';
+import { ApiExceptionFilter } from './common/api-exception.filter.js';
+import { validateEnv } from './config/env.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
-  imports: [PrismaModule],
-  controllers: [AppController],
-  providers: [AppService],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      cache: true,
+      validate: validateEnv,
+    }),
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        accessToken: {
+          key: config.getOrThrow<string>('JWT_SECRET'),
+          ttl: config.getOrThrow<string>('ACCESS_TOKEN_TTL') as Duration,
+        },
+        refreshToken: {
+          ttl: config.getOrThrow<string>('REFRESH_TOKEN_TTL') as Duration,
+          absoluteTtl: config.getOrThrow<string>(
+            'REFRESH_TOKEN_ABSOLUTE_TTL',
+          ) as Duration,
+        },
+      }),
+    }),
+    PrismaModule,
+    AuthModule,
+  ],
+  providers: [
+    {
+      provide: APP_PIPE,
+      useValue: new StandardSchemaValidationPipe(),
+    },
+    {
+      provide: APP_FILTER,
+      useClass: ApiExceptionFilter,
+    },
+  ],
 })
 export class AppModule {}
