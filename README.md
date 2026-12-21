@@ -1,145 +1,176 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# kotrana-back
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and PostgreSQL. It provides cookie-based authentication, built-in and custom exercises, workouts with sets, and progress tracking.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Features
 
-## Description
+- JWT authentication with HttpOnly `access_token` and `refresh_token` cookies, refresh-token rotation and revocation
+- Built-in exercise catalog seeded with the schema, plus per-user custom exercises
+- Workouts with ordered sets, completion summaries, and pagination
+- Last-performance lookup and progress history per exercise
+- Request validation with Zod and consistent JSON error responses
+- CORS restricted to a single configured front-end origin with credentials enabled
+- Docker Compose setups for local development and production
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Tech stack
 
-## Project setup
+- Node.js 24 (ESM), TypeScript
+- NestJS 12
+- Prisma 7 (`prisma-client` generator with the `pg` driver adapter)
+- PostgreSQL 15+
+- Zod validation, Vitest, Docker Compose, GitHub Actions
+
+## Prerequisites
+
+- Node.js 24 and npm
+- PostgreSQL 15+ running locally, or Docker
+
+## Getting started
 
 ```bash
-$ npm install
+npm install
+npm run prisma:generate
+cp .env.example .env
 ```
 
-## Compile and run the project
+Configure `.env` (see [Environment variables](#environment-variables)).
+
+### Database setup
+
+There are no Prisma migrations. Versioned schema SQL lives in `docs/db/` and must be applied in order:
 
 ```bash
-# development
-$ npm run start
+for file in docs/db/V*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$file"
+done
+```
 
+This creates the tables and seeds the built-in exercises. Alternatively, the local Docker setup applies these files automatically on first boot.
+
+### Run the API
+
+```bash
 # watch mode
-$ npm run start:dev
+npm run start:dev
 
-# production mode
-$ npm run start:prod
+# compile and run once
+npm run build
+npm run start:prod
 ```
 
-## Run tests
+The API listens on `http://localhost:3000` by default (override with `PORT`) and is mounted under `/api`.
+
+## Environment variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | - | PostgreSQL connection string |
+| `JWT_SECRET` | yes | - | Signing secret, at least 32 characters |
+| `ACCESS_TOKEN_TTL` | no | `15m` | Access token lifetime |
+| `REFRESH_TOKEN_TTL` | no | `30d` | Refresh token lifetime |
+| `REFRESH_TOKEN_ABSOLUTE_TTL` | no | `90d` | Maximum refresh-token family lifetime |
+| `COOKIE_SECURE` | no | - | Set to `true` to mark auth cookies `Secure` (use in production over HTTPS) |
+| `FRONTEND_URL` | yes | - | Single allowed CORS origin (e.g. `http://localhost:5173`); trailing slash is stripped |
+
+Invalid or missing required variables fail at startup.
+
+## API reference
+
+All routes are prefixed with `/api`. The full contract lives in [`docs/api/openapi.yml`](docs/api/openapi.yml).
+
+| Resource | Endpoints |
+| --- | --- |
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+| Exercises | `GET /exercises`, `POST /exercises`, `PATCH /exercises/{id}`, `DELETE /exercises/{id}` |
+| Workouts | `POST /workouts`, `GET /workouts`, `GET /workouts/{id}`, `PATCH /workouts/{id}`, `DELETE /workouts/{id}`, `POST /workouts/{id}/finish` |
+| Sets | `POST /workouts/{id}/sets`, `PATCH /sets/{id}`, `DELETE /sets/{id}` |
+| Progress | `GET /exercises/{id}/last`, `GET /exercises/{id}/progress` |
+
+Authentication uses HttpOnly cookies (`access_token` and `refresh_token`), not `Authorization: Bearer` headers. `POST /auth/register`, `/auth/login`, and `/auth/refresh` are public; every other route requires a valid access cookie. Errors always return `{ statusCode, error, message }`, where `message` may be a list of validation messages.
+
+> [!NOTE]
+> CORS allows exactly one origin, configured via `FRONTEND_URL`. Credentials are enabled so browsers can send the auth cookies cross-origin.
+
+## Database
+
+Schema versions live in `docs/db/`:
+
+- `V1__table_init.sql` - `users`, `refresh_tokens`, `exercises`, `workouts`, `sets`, and seeded built-in exercises
+- `V2__auth_refresh_tokens.sql` - refresh-token families and rotation metadata
+
+Prisma models are in `prisma/schema.prisma`; the generated client is written to `src/prisma/generated` (gitignored) by `npm run prisma:generate`. Regenerate it after schema changes.
+
+> [!WARNING]
+> The production Docker setup does not apply `docs/db/*.sql` automatically. Apply schema changes to the distant database separately before deploying.
+
+## Testing
+
+Tests live under `__test__/`, split into unit and end-to-end suites:
 
 ```bash
 # unit tests
-$ npm run test
+npm test
+
+# watch mode
+npm run test:watch
+
+# coverage
+npm run test:cov
 
 # e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm run test:e2e
 ```
+
+Single test file:
+
+```bash
+npx vitest run __test__/unit/auth/prisma-refresh-token.store.spec.ts
+npx vitest run --config ./vitest.config.e2e.ts __test__/e2e/app.e2e-spec.ts
+```
+
+> [!NOTE]
+> Tests are not hermetic: even the unit suite connects to a live PostgreSQL database, and e2e tests boot the full application. A database migrated with `docs/db/*.sql` must be reachable at `DATABASE_URL` before running them.
 
 ## Docker
 
 ```bash
-# local API + Postgres (DB schema applied on first boot)
-$ docker compose --profile local up --build
+# local API + Postgres (schema applied on first boot)
+docker compose --profile local up --build
 
-# only Postgres, for running the API on the host
-$ docker compose --profile local up -d postgres
+# only Postgres, for running the API on the host with hot reload
+docker compose --profile local up -d postgres
 
-# production API against a distant database (configure .env.production)
-$ docker compose --profile prod up -d --build
+# production API against a distant database
+docker compose --profile prod up -d --build
 ```
 
-## Deployment
+The `local` profile starts PostgreSQL 16 with a `pgdata` volume and the API connected to it. The `prod` profile runs only the API image and reads its configuration from `.env.production`, which must define `DATABASE_URL` for the distant database along with `JWT_SECRET`, `FRONTEND_URL`, and `COOKIE_SECURE=true`.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Project structure
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+```text
+src/
+  app.config.ts        global prefix, cookie parser, CORS
+  app.module.ts        root module, env validation, global pipe and filter
+  main.ts              bootstrap
+  auth/                registration, login, refresh tokens, cookies
+  common/              exception filter, resource ID pipe
+  config/              Zod environment schema
+  exercises/           built-in and custom exercises
+  workouts/            workouts, sets, finish summaries
+  progress/            last performance and progress history
+  prisma/              PrismaService and generated client (gitignored)
+__test__/
+  unit/                unit specs mirroring src/
+  e2e/                 end-to-end specs and shared test helpers
+docs/
+  api/openapi.yml      API contract
+  db/                  versioned schema SQL
+prisma/schema.prisma    Prisma models
+Dockerfile               multi-stage production image
+docker-compose.yml       local and prod profiles
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Continuous integration
 
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ npm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+`.github/workflows/ci.yml` runs on pushes and pull requests to `main` against a PostgreSQL 16 service. It installs dependencies, generates the Prisma client, applies the schema, then runs lint, typecheck, build, unit tests, and e2e tests.
