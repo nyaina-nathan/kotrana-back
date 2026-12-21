@@ -191,6 +191,32 @@ describe('Auth (e2e)', () => {
     expect(missing.status).toBe(401);
   });
 
+  it('allows only the configured frontend origin with credentials', async () => {
+    const origin = process.env.FRONTEND_URL;
+    expect(origin).toBeTruthy();
+    const server = app.getHttpServer();
+
+    const allowed = await request(server)
+      .get('/api/auth/me')
+      .set('Origin', origin!);
+    expect(allowed.headers['access-control-allow-origin']).toBe(origin);
+    expect(allowed.headers['access-control-allow-credentials']).toBe('true');
+
+    const preflight = await request(server)
+      .options('/api/auth/login')
+      .set('Origin', origin!)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type');
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+    expect(preflight.headers['access-control-allow-credentials']).toBe('true');
+
+    const denied = await request(server)
+      .get('/api/auth/me')
+      .set('Origin', 'https://evil.example.com');
+    expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('logs out, clears cookies, and revokes the refresh token', async () => {
     const email = nextEmail();
     expect((await register(email)).status).toBe(201);

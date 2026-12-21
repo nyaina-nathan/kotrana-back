@@ -10,6 +10,9 @@ export const envSchema = z.object({
   REFRESH_TOKEN_TTL: z.string().default('30d'),
   REFRESH_TOKEN_ABSOLUTE_TTL: z.string().default('90d'),
   COOKIE_SECURE: z.stringbool().optional(),
+  FRONTEND_URL: z
+    .url()
+    .transform((url) => url.replace(/\/+$/, '')),
 });
 
 export type Env = z.infer<typeof envSchema>;
