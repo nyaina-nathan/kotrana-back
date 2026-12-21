@@ -1,0 +1,43 @@
+name: kotrana
+
+services:
+  postgres:
+    image: postgres:16
+    profiles: [local]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: kotrana
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docs/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d kotrana']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: [local]
+    build: .
+    ports:
+      - '3000:3000'
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/kotrana
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-prod:
+    profiles: [prod]
+    build: .
+    restart: unless-stopped
+    ports:
+      - '${PORT:-3000}:3000'
+    env_file: .env.production
+
+volumes:
+  pgdata:

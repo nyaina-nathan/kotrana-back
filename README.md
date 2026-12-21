@@ -57,6 +57,19 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Docker
+
+```bash
+# local API + Postgres (DB schema applied on first boot)
+$ docker compose --profile local up --build
+
+# only Postgres, for running the API on the host
+$ docker compose --profile local up -d postgres
+
+# production API against a distant database (configure .env.production)
+$ docker compose --profile prod up -d --build
+```
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

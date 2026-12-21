@@ -6,6 +6,7 @@ NestJS 12 (ESM) API for an exercise tracker, backed by PostgreSQL through Prisma
 
 - `npm install && npm run prisma:generate` - the Prisma client in `src/prisma/generated` is gitignored; nothing builds or tests before generating it.
 - `npm run start:dev` - watch server on `PORT` (3000 by default). Also `npm run build` and `npm run start:prod`.
+- Docker: `docker compose --profile local up --build` (API + Postgres with `docs/db/*.sql` applied); `docker compose --profile local up -d postgres` runs only the DB for host dev; `docker compose --profile prod up -d --build` runs the API against the distant DB from `.env.production` (schema not auto-applied).
 - `npm run lint` - oxlint, type-aware, over `src/` and `__test__/`. `npm run format` runs Prettier.
 - `npm test` - Vitest, unit specs in `__test__/unit/**/*.spec.ts` once (`test:watch` and `test:cov` exist). `npm run test:e2e` - e2e specs in `__test__/e2e/**/*.e2e-spec.ts` through `vitest.config.e2e.ts`.
 - Single test: `npx vitest run __test__/unit/auth/prisma-refresh-token.store.spec.ts`; single e2e: `npx vitest run --config ./vitest.config.e2e.ts __test__/e2e/app.e2e-spec.ts`.

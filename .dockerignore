@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+.git
+.github
+.agents
+.claude
+.windsurf
+.env*
+*.tsbuildinfo
+__test__
+docs/db
+README.md
+AGENTS.md
+skills-lock.json
+src/prisma/generated
