@@ -5,7 +5,9 @@ import { AuthenticationModule, type Duration } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { validateEnv } from './config/env.js';
+import { ExercisesModule } from './exercises/exercises.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { WorkoutsModule } from './workouts/workouts.module.js';
 
 @Module({
   imports: [
@@ -31,6 +33,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     AuthModule,
+    ExercisesModule,
+    WorkoutsModule,
   ],
   providers: [
     {
