@@ -6,9 +6,9 @@ NestJS 12 (ESM) API for an exercise tracker, backed by PostgreSQL through Prisma
 
 - `npm install && npm run prisma:generate` - the Prisma client in `src/prisma/generated` is gitignored; nothing builds or tests before generating it.
 - `npm run start:dev` - watch server on `PORT` (3000 by default). Also `npm run build` and `npm run start:prod`.
-- `npm run lint` - oxlint, type-aware, over `src/` and `test/`. `npm run format` runs Prettier.
-- `npm test` - Vitest, all `**/*.spec.ts` once (`test:watch` and `test:cov` exist). `npm run test:e2e` - `**/*.e2e-spec.ts` through `vitest.config.e2e.ts`.
-- Single test: `npx vitest run src/auth/prisma-refresh-token.store.spec.ts`; single e2e: `npx vitest run --config ./vitest.config.e2e.ts test/app.e2e-spec.ts`.
+- `npm run lint` - oxlint, type-aware, over `src/` and `__test__/`. `npm run format` runs Prettier.
+- `npm test` - Vitest, unit specs in `__test__/unit/**/*.spec.ts` once (`test:watch` and `test:cov` exist). `npm run test:e2e` - e2e specs in `__test__/e2e/**/*.e2e-spec.ts` through `vitest.config.e2e.ts`.
+- Single test: `npx vitest run __test__/unit/auth/prisma-refresh-token.store.spec.ts`; single e2e: `npx vitest run --config ./vitest.config.e2e.ts __test__/e2e/app.e2e-spec.ts`.
 - Typecheck (no npm script): `npx tsc --noEmit -p tsconfig.json`.
 
 ## Database
@@ -34,5 +34,5 @@ NestJS 12 (ESM) API for an exercise tracker, backed by PostgreSQL through Prisma
 - ESM (`"type": "module"`, NodeNext): relative imports end in `.js`; there is no `__dirname` (use `import.meta.dirname`).
 - Vitest globals are enabled - use `describe`/`it`/`expect` without imports; mocks are `vi.fn()`.
 - Prettier: single quotes, trailing commas. TypeScript is strict.
-- Tests sit beside code as `*.spec.ts`; e2e tests are `test/*.e2e-spec.ts`. E2E must call `configureApp(app)` and should use unique data prefixes plus `afterAll` cleanup, like `test/app.e2e-spec.ts`.
+- Tests live under `__test__/`: unit tests in `__test__/unit/` (mirroring `src/`, named `*.spec.ts`) and e2e tests in `__test__/e2e/` (`*.e2e-spec.ts`). E2E must call `configureApp(app)` and should use unique data prefixes plus `afterAll` cleanup, like `__test__/e2e/app.e2e-spec.ts`.
 - NestJS here is v12 and may be newer than you know. The installed skills under `.agents/skills` (NestJS, Prisma; pinned by `skills-lock.json`) are the best reference; `npx @nestjs/skills add --agent agents` updates them.

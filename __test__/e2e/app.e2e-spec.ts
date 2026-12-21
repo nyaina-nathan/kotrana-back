@@ -3,9 +3,9 @@ import type { INestApplication } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
-import { configureApp } from '../src/app.config.js';
-import { AppModule } from '../src/app.module.js';
-import { PrismaService } from '../src/prisma/prisma.service.js';
+import { configureApp } from '../../src/app.config.js';
+import { AppModule } from '../../src/app.module.js';
+import { PrismaService } from '../../src/prisma/prisma.service.js';
 
 function cookieValues(
   setCookie: string | string[] | undefined,

@@ -5,8 +5,8 @@ import {
   type RefreshTokenStore,
 } from '@nestjs/authentication';
 import { authenticationStoreContract } from '@nestjs/authentication/testing';
-import { PrismaRefreshTokenStore } from './prisma-refresh-token.store.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { PrismaRefreshTokenStore } from '../../../src/auth/prisma-refresh-token.store.js';
+import { PrismaService } from '../../../src/prisma/prisma.service.js';
 
 const prefix = `store-contract-${Date.now()}`;
 

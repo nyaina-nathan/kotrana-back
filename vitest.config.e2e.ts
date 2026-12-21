@@ -5,6 +5,6 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
-    include: ['**/*.e2e-spec.ts'],
+    include: ['__test__/e2e/**/*.e2e-spec.ts'],
   },
 });
