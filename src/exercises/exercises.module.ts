@@ -6,5 +6,6 @@ import { ExercisesService } from './exercises.service.js';
 @Module({
   controllers: [ExercisesController],
   providers: [ExercisesService, ExercisesRepository],
+  exports: [ExercisesRepository],
 })
 export class ExercisesModule {}

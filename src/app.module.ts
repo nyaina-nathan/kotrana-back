@@ -7,6 +7,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { validateEnv } from './config/env.js';
 import { ExercisesModule } from './exercises/exercises.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { ProgressModule } from './progress/progress.module.js';
 import { WorkoutsModule } from './workouts/workouts.module.js';
 
 @Module({
@@ -35,6 +36,7 @@ import { WorkoutsModule } from './workouts/workouts.module.js';
     AuthModule,
     ExercisesModule,
     WorkoutsModule,
+    ProgressModule,
   ],
   providers: [
     {
