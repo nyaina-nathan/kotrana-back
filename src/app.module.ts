@@ -9,6 +9,7 @@ import { validateEnv } from './config/env.js';
 import { ExercisesModule } from './exercises/exercises.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProgressModule } from './progress/progress.module.js';
+import { SplitModule } from './split/split.module.js';
 import { WorkoutsModule } from './workouts/workouts.module.js';
 
 @Module({
@@ -39,6 +40,7 @@ import { WorkoutsModule } from './workouts/workouts.module.js';
     WorkoutsModule,
     ProgressModule,
     ActivityModule,
+    SplitModule,
   ],
   providers: [
     {

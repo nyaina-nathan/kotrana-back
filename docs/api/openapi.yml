@@ -33,6 +33,8 @@ tags:
     description: Previous performance and progress history for an exercise.
   - name: Activity
     description: Daily workout counts.
+  - name: Splits
+    description: Informational weekly workout splits.
 security:
   - cookieAuth: []
 paths:
@@ -655,6 +657,113 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /splits:
+    get:
+      tags: [Splits]
+      summary: List the current user's splits
+      operationId: listSplits
+      responses:
+        '200':
+          description: All splits owned by the user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SplitList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Splits]
+      summary: Create a split
+      description: New splits are inactive unless `isActive` is true.
+      operationId: createSplit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSplitRequest'
+      responses:
+        '201':
+          description: Split created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Split'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /splits/active:
+    get:
+      tags: [Splits]
+      summary: Get the active split
+      operationId: getActiveSplit
+      responses:
+        '200':
+          description: The active split, or null when none is active.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Split'
+                  - type: 'null'
+              example:
+                id: 9b2f1c4d-5e6a-4b7c-8d9e-0f1a2b3c4d5e
+                days:
+                  monday: push
+                  tuesday: pull
+                  wednesday: rest
+                  thursday: legs
+                  friday: arms
+                  saturday: cardio
+                  sunday: rest
+                isActive: true
+                createdAt: '2026-12-21T10:00:00Z'
+                updatedAt: '2026-12-21T10:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /splits/{id}:
+    patch:
+      tags: [Splits]
+      summary: Update or activate a split
+      description: |
+        Updates the split's days, its active state, or both. Activating a
+        split deactivates the user's previously active split.
+      operationId: updateSplit
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSplitRequest'
+      responses:
+        '200':
+          description: Split updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Split'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Splits]
+      summary: Delete a split
+      operationId: deleteSplit
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Split deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     cookieAuth:
@@ -805,6 +914,74 @@ components:
       type: string
       enum: [reps, duration]
       description: How sets for an exercise are measured.
+    SplitDays:
+      type: object
+      description: Informational label for each weekday.
+      required:
+        [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+      additionalProperties: false
+      properties:
+        monday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        tuesday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        wednesday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        thursday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        friday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        saturday:
+          $ref: '#/components/schemas/SplitDayLabel'
+        sunday:
+          $ref: '#/components/schemas/SplitDayLabel'
+    SplitDayLabel:
+      type: string
+      minLength: 1
+      maxLength: 50
+      example: push
+    Split:
+      type: object
+      required: [id, days, isActive, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        days:
+          $ref: '#/components/schemas/SplitDays'
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    SplitList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Split'
+    CreateSplitRequest:
+      type: object
+      required: [days]
+      properties:
+        days:
+          $ref: '#/components/schemas/SplitDays'
+        isActive:
+          type: boolean
+          default: false
+    UpdateSplitRequest:
+      type: object
+      minProperties: 1
+      properties:
+        days:
+          $ref: '#/components/schemas/SplitDays'
+        isActive:
+          type: boolean
     RegisterRequest:
       type: object
       required: [email, password, displayName]
