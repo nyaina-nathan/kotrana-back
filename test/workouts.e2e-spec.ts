@@ -34,6 +34,11 @@ describe('Workouts and sets (e2e)', () => {
   });
 
   afterAll(async () => {
+    // Remove sets through their workouts before the user cascade deletes
+    // exercises, which sets reference with ON DELETE NO ACTION.
+    await context.prisma.workouts.deleteMany({
+      where: { users: { is: { email: { startsWith: prefix } } } },
+    });
     await context.prisma.users.deleteMany({
       where: { email: { startsWith: prefix } },
     });
