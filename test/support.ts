@@ -1,0 +1,55 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PasswordHasher } from '@nestjs/authentication';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { configureApp } from '../src/app.config.js';
+import { AppModule } from '../src/app.module.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+
+export interface TestApp {
+  app: INestApplication<App>;
+  prisma: PrismaService;
+}
+
+export type TestAgent = ReturnType<typeof request.agent>;
+
+export function uniquePrefix(label: string): string {
+  return `${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export async function createTestApp(): Promise<TestApp> {
+  const module = await Test.createTestingModule({
+    imports: [AppModule],
+  })
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 }))
+    .compile();
+
+  const app = module.createNestApplication();
+  configureApp(app);
+  await app.init();
+  return { app, prisma: app.get(PrismaService) };
+}
+
+export async function signUpAndIn(
+  app: INestApplication<App>,
+  email: string,
+): Promise<TestAgent> {
+  const server = app.getHttpServer();
+  const registered = await request(server)
+    .post('/api/auth/register')
+    .send({ email, password: 'password123', displayName: 'E2E User' });
+  if (registered.status !== 201) {
+    throw new Error(`Register failed with ${registered.status}`);
+  }
+
+  const agent = request.agent(server);
+  const loggedIn = await agent
+    .post('/api/auth/login')
+    .send({ email, password: 'password123' });
+  if (loggedIn.status !== 200) {
+    throw new Error(`Login failed with ${loggedIn.status}`);
+  }
+  return agent;
+}
