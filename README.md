@@ -8,6 +8,7 @@ Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and 
 - Built-in exercise catalog seeded with the schema, plus per-user custom exercises
 - Workouts with ordered sets, completion summaries, and pagination
 - Last-performance lookup and progress history per exercise
+- Daily activity counts with zero-filled gaps
 - Request validation with Zod and consistent JSON error responses
 - CORS restricted to a single configured front-end origin with credentials enabled
 - Docker Compose setups for local development and production
@@ -85,6 +86,7 @@ All routes are prefixed with `/api`. The full contract lives in [`docs/api/opena
 | Workouts | `POST /workouts`, `GET /workouts`, `GET /workouts/{id}`, `PATCH /workouts/{id}`, `DELETE /workouts/{id}`, `POST /workouts/{id}/finish` |
 | Sets | `POST /workouts/{id}/sets`, `PATCH /sets/{id}`, `DELETE /sets/{id}` |
 | Progress | `GET /exercises/{id}/last`, `GET /exercises/{id}/progress` |
+| Activity | `GET /activity` |
 
 Authentication uses HttpOnly cookies (`access_token` and `refresh_token`), not `Authorization: Bearer` headers. `POST /auth/register`, `/auth/login`, and `/auth/refresh` are public; every other route requires a valid access cookie. Errors always return `{ statusCode, error, message }`, where `message` may be a list of validation messages.
 
@@ -159,6 +161,7 @@ src/
   exercises/           built-in and custom exercises
   workouts/            workouts, sets, finish summaries
   progress/            last performance and progress history
+  activity/            daily workout counts
   prisma/              PrismaService and generated client (gitignored)
 __test__/
   unit/                unit specs mirroring src/

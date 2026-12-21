@@ -15,7 +15,8 @@ info:
     - A set can only use a built-in exercise or a custom exercise owned by the user.
     - `reps` or `durationSeconds` must match the exercise's `trackingType`.
     - Built-in exercises cannot be renamed or archived.
-    - Progress only counts finished workouts.
+    - Progress and activity only count finished workouts.
+    - Activity groups workouts by the UTC date of `performedAt`.
 servers:
   - url: /api
     description: API base path
@@ -30,6 +31,8 @@ tags:
     description: Sets performed during a workout.
   - name: Progress
     description: Previous performance and progress history for an exercise.
+  - name: Activity
+    description: Daily workout counts.
 security:
   - cookieAuth: []
 paths:
@@ -617,6 +620,41 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /activity:
+    get:
+      tags: [Activity]
+      summary: Get daily workout counts
+      description: |
+        Returns one zero-filled entry per UTC day, inclusive, in ascending
+        order. Only finished workouts are counted, grouped by the UTC date of
+        `performedAt`.
+
+        When both bounds are omitted, the range is the last 30 days ending
+        today (UTC). When only `from` is given, the range ends today; when
+        only `to` is given, the range starts 29 days before `to`.
+      operationId: getActivity
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: Daily workout counts for the range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Activity'
+              example:
+                data:
+                  - date: '2026-12-19'
+                    count: 0
+                  - date: '2026-12-20'
+                    count: 2
+                  - date: '2026-12-21'
+                    count: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     cookieAuth:
@@ -659,6 +697,24 @@ components:
       schema:
         type: string
         format: date-time
+    FromDate:
+      name: from
+      in: query
+      required: false
+      description: Start date (UTC, inclusive).
+      schema:
+        type: string
+        format: date
+        example: '2026-12-01'
+    ToDate:
+      name: to
+      in: query
+      required: false
+      description: End date (UTC, inclusive).
+      schema:
+        type: string
+        format: date
+        example: '2026-12-21'
     Page:
       name: page
       in: query
@@ -1088,3 +1144,24 @@ components:
         bestSet:
           type: integer
           minimum: 0
+    Activity:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityDay'
+    ActivityDay:
+      type: object
+      required: [date, count]
+      properties:
+        date:
+          type: string
+          format: date
+          description: UTC date.
+          example: '2026-12-20'
+        count:
+          type: integer
+          minimum: 0
+          description: Number of finished workouts on that day.
