@@ -1,0 +1,79 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/prisma/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model exercises {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String?       @db.Uuid
+  name          String
+  tracking_type tracking_type
+  archived_at   DateTime?     @db.Timestamptz(6)
+  created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  users         users?        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sets          sets[]
+}
+
+model refresh_tokens {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  expires_at DateTime  @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "refresh_tokens_user_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model sets {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workout_id       String    @db.Uuid
+  exercise_id      String    @db.Uuid
+  position         Int
+  reps             Int?
+  duration_seconds Int?
+  weight_kg        Decimal?  @db.Decimal(5, 2)
+  created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  exercises        exercises @relation(fields: [exercise_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  workouts         workouts  @relation(fields: [workout_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([workout_id, position])
+  @@index([exercise_id, workout_id], map: "sets_exercise_idx")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model users {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String
+  password_hash  String
+  display_name   String
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  exercises      exercises[]
+  refresh_tokens refresh_tokens[]
+  workouts       workouts[]
+}
+
+model workouts {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  performed_at DateTime  @default(now()) @db.Timestamptz(6)
+  finished_at  DateTime? @db.Timestamptz(6)
+  notes        String?
+  sets         sets[]
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, performed_at(sort: Desc)], map: "workouts_user_date_idx")
+}
+
+enum tracking_type {
+  reps
+  duration
+}

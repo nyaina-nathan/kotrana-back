@@ -1,0 +1,1090 @@
+openapi: 3.1.0
+info:
+  title: Exercise Tracker API
+  version: 1.0.0
+  description: |
+    JSON API for tracking exercises, workouts, sets, and progress.
+
+    All routes except register, login, and refresh require authentication.
+    Authentication uses a JWT stored in the HTTP-only `access_token` cookie;
+    the refresh endpoint uses the HTTP-only `refresh_token` cookie.
+
+    ## Access rules
+
+    - Users can only read or change their own workouts, sets, and custom exercises. Resources owned by another user are reported as `404`.
+    - A set can only use a built-in exercise or a custom exercise owned by the user.
+    - `reps` or `durationSeconds` must match the exercise's `trackingType`.
+    - Built-in exercises cannot be renamed or archived.
+    - Progress only counts finished workouts.
+servers:
+  - url: /api
+    description: API base path
+tags:
+  - name: Auth
+    description: Registration, session cookies, and the current user.
+  - name: Exercises
+    description: Built-in and custom exercises.
+  - name: Workouts
+    description: Workouts and their completion summaries.
+  - name: Sets
+    description: Sets performed during a workout.
+  - name: Progress
+    description: Previous performance and progress history for an exercise.
+security:
+  - cookieAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a user
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: nathan@example.com
+              password: at-least-8-chars
+              displayName: Nathan
+      responses:
+        '201':
+          description: User registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 6f1d2c3b-4a5e-4f7c-8b9d-0e1f2a3b4c5d
+                email: nathan@example.com
+                displayName: Nathan
+                createdAt: '2026-12-21T08:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: Sets the access and refresh cookies.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: nathan@example.com
+              password: at-least-8-chars
+      responses:
+        '200':
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: Sets the `access_token` and `refresh_token` HTTP-only cookies.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 6f1d2c3b-4a5e-4f7c-8b9d-0e1f2a3b4c5d
+                email: nathan@example.com
+                displayName: Nathan
+                createdAt: '2026-12-21T08:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid email or password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh the session
+      description: |
+        Reads the HTTP-only `refresh_token` cookie and sets new
+        `access_token` and `refresh_token` cookies.
+      operationId: refresh
+      security: []
+      responses:
+        '204':
+          description: New access and refresh cookies set.
+          headers:
+            Set-Cookie:
+              description: Sets rotated `access_token` and `refresh_token` HTTP-only cookies.
+              schema:
+                type: string
+        '401':
+          description: Refresh cookie is missing, invalid, expired, or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      description: Revokes the refresh token and clears the auth cookies.
+      operationId: logout
+      responses:
+        '204':
+          description: Logged out and cookies cleared.
+          headers:
+            Set-Cookie:
+              description: Clears the `access_token` and `refresh_token` cookies.
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the current user
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: The authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 6f1d2c3b-4a5e-4f7c-8b9d-0e1f2a3b4c5d
+                email: nathan@example.com
+                displayName: Nathan
+                createdAt: '2026-12-21T08:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /exercises:
+    get:
+      tags: [Exercises]
+      summary: List exercises
+      description: Lists built-in exercises and the current user's custom exercises.
+      operationId: listExercises
+      parameters:
+        - $ref: '#/components/parameters/Search'
+      responses:
+        '200':
+          description: Matching exercises.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExerciseList'
+              example:
+                data:
+                  - id: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                    name: Push-up
+                    trackingType: reps
+                    isCustom: false
+                  - id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
+                    name: Pike push-up
+                    trackingType: reps
+                    isCustom: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Exercises]
+      summary: Create a custom exercise
+      operationId: createExercise
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExerciseRequest'
+            example:
+              name: Pike push-up
+              trackingType: reps
+      responses:
+        '201':
+          description: Custom exercise created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exercise'
+              example:
+                id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
+                name: Pike push-up
+                trackingType: reps
+                isCustom: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /exercises/{id}:
+    patch:
+      tags: [Exercises]
+      summary: Rename a custom exercise
+      description: Built-in exercises cannot be renamed.
+      operationId: updateExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateExerciseRequest'
+            example:
+              name: Elevated pike push-up
+      responses:
+        '200':
+          description: Exercise renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exercise'
+              example:
+                id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
+                name: Elevated pike push-up
+                trackingType: reps
+                isCustom: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Exercises]
+      summary: Archive a custom exercise
+      description: |
+        Archives the exercise. Built-in exercises cannot be archived, and
+        exercises owned by another user are reported as `404`.
+      operationId: archiveExercise
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Exercise archived.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workouts:
+    post:
+      tags: [Workouts]
+      summary: Create a workout
+      description: Both request fields are optional.
+      operationId: createWorkout
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkoutRequest'
+            example:
+              performedAt: '2026-12-21T17:00:00Z'
+              notes: Chest day
+      responses:
+        '201':
+          description: Workout created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workout'
+              example:
+                id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                performedAt: '2026-12-21T17:00:00Z'
+                finishedAt: null
+                notes: Chest day
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags: [Workouts]
+      summary: List workouts
+      operationId: listWorkouts
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of workouts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedWorkouts'
+              example:
+                data:
+                  - id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                    performedAt: '2026-12-21T17:00:00Z'
+                    finishedAt: '2026-12-21T17:40:00Z'
+                    notes: Chest day
+                    exerciseCount: 3
+                    setCount: 11
+                page: 1
+                limit: 20
+                total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /workouts/{id}:
+    get:
+      tags: [Workouts]
+      summary: Get a workout
+      operationId: getWorkout
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The workout and its sets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutDetail'
+              example:
+                id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                performedAt: '2026-12-21T17:00:00Z'
+                finishedAt: null
+                notes: Chest day
+                sets:
+                  - id: 7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b
+                    exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                    position: 1
+                    reps: 12
+                    durationSeconds: null
+                    weightKg: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Workouts]
+      summary: Update a workout
+      description: Accepts `performedAt` and `notes`.
+      operationId: updateWorkout
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkoutRequest'
+            example:
+              notes: Chest and core
+      responses:
+        '200':
+          description: Workout updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workout'
+              example:
+                id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                performedAt: '2026-12-21T17:00:00Z'
+                finishedAt: null
+                notes: Chest and core
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Workouts]
+      summary: Delete a workout
+      operationId: deleteWorkout
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Workout deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workouts/{id}/finish:
+    post:
+      tags: [Workouts]
+      summary: Finish a workout
+      description: |
+        Marks the workout as finished and returns each exercise's total
+        compared with the user's previous finished workout. `previousTotal`
+        and `difference` are `null` the first time.
+      operationId: finishWorkout
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Workout finished with per-exercise totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinishResult'
+              example:
+                id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                finishedAt: '2026-12-21T17:40:00Z'
+                exercises:
+                  - exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                    name: Push-up
+                    unit: reps
+                    previousTotal: 40
+                    total: 48
+                    difference: 8
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /workouts/{id}/sets:
+    post:
+      tags: [Sets]
+      summary: Add a set to a workout
+      description: |
+        Send `reps` or `durationSeconds`, matching the exercise's
+        `trackingType`. `weightKg` is optional. The server assigns `position`.
+
+        The exercise must be built-in or a custom exercise owned by the user.
+      operationId: createSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSetRequest'
+            example:
+              exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+              reps: 12
+      responses:
+        '201':
+          description: Set added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSet'
+              example:
+                id: 7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b
+                exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                position: 1
+                reps: 12
+                durationSeconds: null
+                weightKg: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /sets/{id}:
+    patch:
+      tags: [Sets]
+      summary: Update a set
+      description: |
+        Update the set's values. The resulting `reps` or `durationSeconds`
+        must match the exercise's `trackingType`.
+      operationId: updateSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSetRequest'
+            example:
+              reps: 11
+      responses:
+        '200':
+          description: Set updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkoutSet'
+              example:
+                id: 7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b
+                exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                position: 1
+                reps: 11
+                durationSeconds: null
+                weightKg: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Sets]
+      summary: Delete a set
+      operationId: deleteSet
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Set deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /exercises/{id}/last:
+    get:
+      tags: [Progress]
+      summary: Get the last performance of an exercise
+      description: |
+        Returns the most recent performance of the exercise. `last` is `null`
+        if the exercise has never been performed.
+      operationId: getLastExercisePerformance
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/ExcludeWorkoutId'
+      responses:
+        '200':
+          description: The last performance, if any.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LastResult'
+              examples:
+                hasHistory:
+                  summary: Exercise has been performed before
+                  value:
+                    last:
+                      workoutId: e7a1b2c3-d4e5-4f6a-8b9c-0d1e2f3a4b5c
+                      performedAt: '2026-12-18T17:00:00Z'
+                      sets:
+                        - position: 1
+                          reps: 10
+                          durationSeconds: null
+                          weightKg: null
+                      total: 10
+                neverDone:
+                  summary: Exercise has never been performed
+                  value:
+                    last: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /exercises/{id}/progress:
+    get:
+      tags: [Progress]
+      summary: Get progress for an exercise
+      description: Progress only counts finished workouts.
+      operationId: getExerciseProgress
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Personal bests and workout history for the exercise.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Progress'
+              example:
+                exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
+                unit: reps
+                personalBest:
+                  bestSet: 12
+                  bestTotal: 48
+                history:
+                  - workoutId: e7a1b2c3-d4e5-4f6a-8b9c-0d1e2f3a4b5c
+                    performedAt: '2026-12-18T17:00:00Z'
+                    total: 40
+                    bestSet: 10
+                  - workoutId: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
+                    performedAt: '2026-12-21T17:00:00Z'
+                    total: 48
+                    bestSet: 12
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: access_token
+      description: |
+        JWT access token stored in an HTTP-only cookie. The `refresh_token`
+        HTTP-only cookie is used only by `/auth/refresh` and revoked by
+        `/auth/logout`.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Resource ID.
+      schema:
+        type: string
+        format: uuid
+    Search:
+      name: search
+      in: query
+      required: false
+      description: Filter exercises by name.
+      schema:
+        type: string
+    From:
+      name: from
+      in: query
+      required: false
+      description: Start of the date range.
+      schema:
+        type: string
+        format: date-time
+    To:
+      name: to
+      in: query
+      required: false
+      description: End of the date range.
+      schema:
+        type: string
+        format: date-time
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 20
+    ExcludeWorkoutId:
+      name: excludeWorkoutId
+      in: query
+      required: false
+      description: Workout ID to exclude from the result.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid input.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            statusCode: 400
+            error: Bad Request
+            message:
+              - reps must be a positive number
+    Unauthorized:
+      description: Not authenticated, or the session is invalid or expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            statusCode: 401
+            error: Unauthorized
+            message: Authentication required
+    NotFound:
+      description: Resource not found or not owned by the current user.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            statusCode: 404
+            error: Not Found
+            message: Resource not found
+    Conflict:
+      description: Duplicate email or exercise name.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            statusCode: 409
+            error: Conflict
+            message: Resource already exists
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [statusCode, error, message]
+      properties:
+        statusCode:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Bad Request
+        message:
+          description: A single error message or a list of validation messages.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          example:
+            - reps must be a positive number
+    TrackingType:
+      type: string
+      enum: [reps, duration]
+      description: How sets for an exercise are measured.
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+          writeOnly: true
+        displayName:
+          type: string
+          minLength: 1
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          writeOnly: true
+    User:
+      type: object
+      required: [id, email, displayName, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Exercise:
+      type: object
+      required: [id, name, trackingType, isCustom]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        trackingType:
+          $ref: '#/components/schemas/TrackingType'
+        isCustom:
+          type: boolean
+          description: True for exercises created by the user; false for built-in exercises.
+    ExerciseList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Exercise'
+    CreateExerciseRequest:
+      type: object
+      required: [name, trackingType]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        trackingType:
+          $ref: '#/components/schemas/TrackingType'
+    UpdateExerciseRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+    Workout:
+      type: object
+      required: [id, performedAt, finishedAt, notes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        performedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: [string, 'null']
+          format: date-time
+        notes:
+          type: [string, 'null']
+    CreateWorkoutRequest:
+      type: object
+      properties:
+        performedAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+    UpdateWorkoutRequest:
+      type: object
+      properties:
+        performedAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+    WorkoutListItem:
+      allOf:
+        - $ref: '#/components/schemas/Workout'
+        - type: object
+          required: [exerciseCount, setCount]
+          properties:
+            exerciseCount:
+              type: integer
+              minimum: 0
+            setCount:
+              type: integer
+              minimum: 0
+    PaginatedWorkouts:
+      type: object
+      required: [data, page, limit, total]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkoutListItem'
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+    WorkoutSet:
+      type: object
+      required: [id, exerciseId, position, reps, durationSeconds, weightKg]
+      properties:
+        id:
+          type: string
+          format: uuid
+        exerciseId:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 1
+        reps:
+          type: [integer, 'null']
+          minimum: 1
+        durationSeconds:
+          type: [integer, 'null']
+          minimum: 1
+        weightKg:
+          type: [number, 'null']
+          minimum: 0
+          description: Weight in kilograms, or null when not recorded.
+    WorkoutDetail:
+      allOf:
+        - $ref: '#/components/schemas/Workout'
+        - type: object
+          required: [sets]
+          properties:
+            sets:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkoutSet'
+    CreateSetRequest:
+      type: object
+      required: [exerciseId]
+      properties:
+        exerciseId:
+          type: string
+          format: uuid
+        reps:
+          type: integer
+          minimum: 1
+        durationSeconds:
+          type: integer
+          minimum: 1
+        weightKg:
+          type: number
+          minimum: 0
+          description: Weight in kilograms.
+      oneOf:
+        - required: [reps]
+        - required: [durationSeconds]
+      description: |
+        Provide exactly one of `reps` or `durationSeconds`, matching the
+        exercise's `trackingType`.
+    UpdateSetRequest:
+      type: object
+      minProperties: 1
+      properties:
+        reps:
+          type: integer
+          minimum: 1
+        durationSeconds:
+          type: integer
+          minimum: 1
+        weightKg:
+          type: number
+          minimum: 0
+          description: Weight in kilograms.
+      not:
+        required: [reps, durationSeconds]
+        properties:
+          reps: {}
+          durationSeconds: {}
+      description: |
+        Fields to change. The resulting set must use either `reps` or
+        `durationSeconds`, matching the exercise's `trackingType`.
+    FinishResult:
+      type: object
+      required: [id, finishedAt, exercises]
+      properties:
+        id:
+          type: string
+          format: uuid
+        finishedAt:
+          type: string
+          format: date-time
+        exercises:
+          type: array
+          items:
+            $ref: '#/components/schemas/FinishExercise'
+    FinishExercise:
+      type: object
+      required: [exerciseId, name, unit, previousTotal, total, difference]
+      properties:
+        exerciseId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        unit:
+          type: string
+          description: Unit used by the totals.
+          example: reps
+        previousTotal:
+          type: [integer, 'null']
+          description: Total from the previous finished workout; null the first time.
+        total:
+          type: integer
+          minimum: 0
+        difference:
+          type: [integer, 'null']
+          description: Difference from the previous total; null the first time.
+    LastResult:
+      type: object
+      required: [last]
+      properties:
+        last:
+          description: The most recent performance, or null if never performed.
+          oneOf:
+            - $ref: '#/components/schemas/LastWorkout'
+            - type: 'null'
+    LastWorkout:
+      type: object
+      required: [workoutId, performedAt, sets, total]
+      properties:
+        workoutId:
+          type: string
+          format: uuid
+        performedAt:
+          type: string
+          format: date-time
+        sets:
+          type: array
+          items:
+            $ref: '#/components/schemas/LastSet'
+        total:
+          type: integer
+          minimum: 0
+    LastSet:
+      type: object
+      required: [position, reps, durationSeconds, weightKg]
+      properties:
+        position:
+          type: integer
+          minimum: 1
+        reps:
+          type: [integer, 'null']
+          minimum: 1
+        durationSeconds:
+          type: [integer, 'null']
+          minimum: 1
+        weightKg:
+          type: [number, 'null']
+          minimum: 0
+          description: Weight in kilograms, or null when not recorded.
+    Progress:
+      type: object
+      required: [exerciseId, unit, personalBest, history]
+      properties:
+        exerciseId:
+          type: string
+          format: uuid
+        unit:
+          type: string
+          description: Unit used by the totals.
+          example: reps
+        personalBest:
+          $ref: '#/components/schemas/ProgressPersonalBest'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProgressHistoryEntry'
+    ProgressPersonalBest:
+      type: object
+      required: [bestSet, bestTotal]
+      properties:
+        bestSet:
+          type: integer
+          minimum: 0
+        bestTotal:
+          type: integer
+          minimum: 0
+    ProgressHistoryEntry:
+      type: object
+      required: [workoutId, performedAt, total, bestSet]
+      properties:
+        workoutId:
+          type: string
+          format: uuid
+        performedAt:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+        bestSet:
+          type: integer
+          minimum: 0
