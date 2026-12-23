@@ -376,6 +376,7 @@ paths:
                     reps: 12
                     durationSeconds: null
                     weightKg: null
+                    weightUnit: kg
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -485,7 +486,9 @@ paths:
       summary: Add a set to a workout
       description: |
         Send `reps` or `durationSeconds`, matching the exercise's
-        `trackingType`. `weightKg` is optional. The server assigns `position`.
+        `trackingType`. `weightKg` is optional and measured in kilograms;
+        `weightUnit` records the unit the user entered it in (`kg` or `lbs`).
+        The server assigns `position`.
 
         The exercise must be built-in or a custom exercise owned by the user.
       operationId: createSet
@@ -514,6 +517,7 @@ paths:
                 reps: 12
                 durationSeconds: null
                 weightKg: null
+                weightUnit: kg
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -552,6 +556,7 @@ paths:
                 reps: 11
                 durationSeconds: null
                 weightKg: null
+                weightUnit: kg
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -604,6 +609,7 @@ paths:
                           reps: 10
                           durationSeconds: null
                           weightKg: null
+                          weightUnit: kg
                       total: 10
                 neverDone:
                   summary: Exercise has never been performed
@@ -1225,7 +1231,8 @@ components:
           minimum: 0
     WorkoutSet:
       type: object
-      required: [id, exerciseId, position, reps, durationSeconds, weightKg]
+      required:
+        [id, exerciseId, position, reps, durationSeconds, weightKg, weightUnit]
       properties:
         id:
           type: string
@@ -1246,6 +1253,10 @@ components:
           type: [number, 'null']
           minimum: 0
           description: Weight in kilograms, or null when not recorded.
+        weightUnit:
+          type: string
+          enum: [kg, lbs]
+          description: Unit the user entered the weight in; defaults to kg.
     WorkoutDetail:
       allOf:
         - $ref: '#/components/schemas/Workout'
@@ -1273,6 +1284,11 @@ components:
           type: number
           minimum: 0
           description: Weight in kilograms.
+        weightUnit:
+          type: string
+          enum: [kg, lbs]
+          default: kg
+          description: Unit the weight was entered in.
       oneOf:
         - required: [reps]
         - required: [durationSeconds]
@@ -1290,9 +1306,13 @@ components:
           type: integer
           minimum: 1
         weightKg:
-          type: number
+          type: [number, 'null']
           minimum: 0
-          description: Weight in kilograms.
+          description: Weight in kilograms, or null to clear it.
+        weightUnit:
+          type: string
+          enum: [kg, lbs]
+          description: Unit the weight was entered in.
       not:
         required: [reps, durationSeconds]
         properties:
@@ -1369,7 +1389,7 @@ components:
           minimum: 0
     LastSet:
       type: object
-      required: [position, reps, durationSeconds, weightKg]
+      required: [position, reps, durationSeconds, weightKg, weightUnit]
       properties:
         position:
           type: integer
@@ -1384,6 +1404,10 @@ components:
           type: [number, 'null']
           minimum: 0
           description: Weight in kilograms, or null when not recorded.
+        weightUnit:
+          type: string
+          enum: [kg, lbs]
+          description: Unit the user entered the weight in; defaults to kg.
     Progress:
       type: object
       required: [exerciseId, unit, personalBest, history]
@@ -1486,7 +1510,7 @@ components:
             split: `{ name, days, isActive, createdAt? }`.
             workout: `{ performedAt, finishedAt, durationMinutes, notes }`.
             set: `{ workoutId, exerciseId, position, reps, durationSeconds,
-            weightKg }`.
+            weightKg, weightUnit? }`.
     SyncPullChange:
       type: object
       required: [seq, entity, id, op, data]

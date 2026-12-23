@@ -102,6 +102,7 @@ describe('Sync (e2e)', () => {
           reps: 12,
           durationSeconds: null,
           weightKg: 12.5,
+          weightUnit: 'lbs',
         },
       },
       {
@@ -195,6 +196,7 @@ describe('Sync (e2e)', () => {
         reps: 12,
         durationSeconds: null,
         weightKg: 12.5,
+        weightUnit: 'lbs',
       },
     });
 
@@ -213,10 +215,12 @@ describe('Sync (e2e)', () => {
         position: 3,
         reps: 12,
         weightKg: 12.5,
+        weightUnit: 'lbs',
       }),
       expect.objectContaining({
         position: 4,
         durationSeconds: 45,
+        weightUnit: 'kg',
       }),
     ]);
   });

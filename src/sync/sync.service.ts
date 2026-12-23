@@ -504,6 +504,7 @@ export class SyncService {
       select: {
         id: true,
         deleted_at: true,
+        weight_unit: true,
         workouts: { select: { user_id: true } },
       },
     });
@@ -584,6 +585,9 @@ export class SyncService {
       );
     }
     const weightKg = data.weightKg ?? null;
+    const weightUnit =
+      data.weightUnit ??
+      (existing?.weight_unit === 'lbs' ? 'lbs' : 'kg');
     const now = new Date();
 
     if (existing) {
@@ -596,6 +600,7 @@ export class SyncService {
           reps,
           duration_seconds: durationSeconds,
           weight_kg: weightKg,
+          weight_unit: weightUnit,
           deleted_at: null,
           updated_at: now,
         },
@@ -610,6 +615,7 @@ export class SyncService {
           reps,
           duration_seconds: durationSeconds,
           weight_kg: weightKg,
+          weight_unit: weightUnit,
           updated_at: now,
         },
       });
@@ -683,6 +689,7 @@ export class SyncService {
           reps: true,
           duration_seconds: true,
           weight_kg: true,
+          weight_unit: true,
           deleted_at: true,
         },
       }),
@@ -757,6 +764,7 @@ export class SyncService {
         reps: set.reps,
         durationSeconds: set.duration_seconds,
         weightKg: set.weight_kg === null ? null : set.weight_kg.toNumber(),
+        weightUnit: set.weight_unit === 'lbs' ? 'lbs' : 'kg',
       };
       return { ...base, op: 'upsert', data };
     });

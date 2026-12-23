@@ -1,10 +1,12 @@
 import type { TrackingType } from '../exercises/exercises.types.js';
+import type { WeightUnit } from '../workouts/workouts.types.js';
 
 export interface LastSet {
   position: number;
   reps: number | null;
   durationSeconds: number | null;
   weightKg: number | null;
+  weightUnit: WeightUnit;
 }
 
 export interface LastWorkout {

@@ -46,7 +46,8 @@ model sets {
   position         Int
   reps             Int?
   duration_seconds Int?
-  weight_kg        Decimal?  @db.Decimal(5, 2)
+  weight_kg        Decimal?  @db.Decimal(6, 3)
+  weight_unit      String    @default("kg")
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
   updated_at       DateTime  @default(now()) @db.Timestamptz(6)
   deleted_at       DateTime? @db.Timestamptz(6)

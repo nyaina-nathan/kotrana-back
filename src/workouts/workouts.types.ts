@@ -8,6 +8,8 @@ export interface Workout {
   notes: string | null;
 }
 
+export type WeightUnit = 'kg' | 'lbs';
+
 export interface WorkoutSet {
   id: string;
   exerciseId: string;
@@ -15,6 +17,7 @@ export interface WorkoutSet {
   reps: number | null;
   durationSeconds: number | null;
   weightKg: number | null;
+  weightUnit: WeightUnit;
 }
 
 export interface WorkoutListItem extends Workout {

@@ -1,5 +1,6 @@
 import type { TrackingType } from '../exercises/exercises.types.js';
 import type { SplitDays } from '../split/split.types.js';
+import type { WeightUnit } from '../workouts/workouts.types.js';
 
 export const SYNC_ENTITIES = ['exercise', 'split', 'workout', 'set'] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
@@ -60,6 +61,7 @@ export interface SetPullData {
   reps: number | null;
   durationSeconds: number | null;
   weightKg: number | null;
+  weightUnit: WeightUnit;
 }
 
 export type SyncPullData =

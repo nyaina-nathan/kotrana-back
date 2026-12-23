@@ -20,6 +20,7 @@ export const setSelect = {
   reps: true,
   duration_seconds: true,
   weight_kg: true,
+  weight_unit: true,
 } satisfies Prisma.setsSelect;
 
 export type SetRow = Prisma.setsGetPayload<{ select: typeof setSelect }>;
@@ -42,5 +43,6 @@ export function toWorkoutSet(row: SetRow): WorkoutSet {
     reps: row.reps,
     durationSeconds: row.duration_seconds,
     weightKg: row.weight_kg === null ? null : row.weight_kg.toNumber(),
+    weightUnit: row.weight_unit === 'lbs' ? 'lbs' : 'kg',
   };
 }

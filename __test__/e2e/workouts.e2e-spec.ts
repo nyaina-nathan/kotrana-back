@@ -225,20 +225,35 @@ describe('Workouts and sets (e2e)', () => {
       reps: 12,
       durationSeconds: null,
       weightKg: null,
+      weightUnit: 'kg',
     });
 
     const second = await agent
       .post(`/api/workouts/${workout.id}/sets`)
       .send({ exerciseId: pushUpId, reps: 8, weightKg: 12.5 });
     expect(second.status).toBe(201);
-    expect(second.body).toMatchObject({ position: 2, weightKg: 12.5 });
+    expect(second.body).toMatchObject({
+      position: 2,
+      weightKg: 12.5,
+      weightUnit: 'kg',
+    });
+
+    const pounds = await agent
+      .post(`/api/workouts/${workout.id}/sets`)
+      .send({ exerciseId: pushUpId, reps: 5, weightKg: 22.25, weightUnit: 'lbs' });
+    expect(pounds.status).toBe(201);
+    expect(pounds.body).toMatchObject({
+      position: 3,
+      weightKg: 22.25,
+      weightUnit: 'lbs',
+    });
 
     const third = await agent
       .post(`/api/workouts/${workout.id}/sets`)
       .send({ exerciseId: plankId, durationSeconds: 30 });
     expect(third.status).toBe(201);
     expect(third.body).toMatchObject({
-      position: 3,
+      position: 4,
       reps: null,
       durationSeconds: 30,
     });
@@ -246,7 +261,7 @@ describe('Workouts and sets (e2e)', () => {
     const detail = await agent.get(`/api/workouts/${workout.id}`);
     expect(
       detail.body.sets.map((set: { position: number }) => set.position),
-    ).toEqual([1, 2, 3]);
+    ).toEqual([1, 2, 3, 4]);
 
     const invalidBodies = [
       { exerciseId: plankId, reps: 5 },
@@ -256,6 +271,7 @@ describe('Workouts and sets (e2e)', () => {
       { exerciseId: pushUpId, reps: 0 },
       { exerciseId: pushUpId, reps: 5, weightKg: -1 },
       { exerciseId: pushUpId, reps: 5, weightKg: 1000 },
+      { exerciseId: pushUpId, reps: 5, weightKg: 10, weightUnit: 'stone' },
     ];
     for (const body of invalidBodies) {
       const response = await agent
@@ -362,11 +378,22 @@ describe('Workouts and sets (e2e)', () => {
 
     const weightOnly = await agent
       .patch(`/api/sets/${durationSet.id}`)
-      .send({ weightKg: 0 });
+      .send({ weightKg: 0, weightUnit: 'lbs' });
     expect(weightOnly.status).toBe(200);
     expect(weightOnly.body).toMatchObject({
       durationSeconds: 20,
       weightKg: 0,
+      weightUnit: 'lbs',
+    });
+
+    const clearedWeight = await agent
+      .patch(`/api/sets/${durationSet.id}`)
+      .send({ weightKg: null, weightUnit: 'kg' });
+    expect(clearedWeight.status).toBe(200);
+    expect(clearedWeight.body).toMatchObject({
+      durationSeconds: 20,
+      weightKg: null,
+      weightUnit: 'kg',
     });
 
     expect(
@@ -385,6 +412,13 @@ describe('Workouts and sets (e2e)', () => {
         await agent
           .patch(`/api/sets/${repsSet.id}`)
           .send({ reps: 5, durationSeconds: 5 })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await agent
+          .patch(`/api/sets/${repsSet.id}`)
+          .send({ weightUnit: 'stone' })
       ).status,
     ).toBe(400);
     expect((await agent.patch(`/api/sets/${repsSet.id}`).send({})).status).toBe(

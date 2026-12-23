@@ -42,6 +42,7 @@ export const syncSetDataSchema = z.object({
   reps: z.number().int().min(1).nullable().optional(),
   durationSeconds: z.number().int().min(1).nullable().optional(),
   weightKg: z.number().min(0).max(999.99).nullable().optional(),
+  weightUnit: z.enum(['kg', 'lbs']).optional(),
 });
 
 export type SyncExerciseData = z.infer<typeof syncExerciseDataSchema>;

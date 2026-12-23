@@ -72,6 +72,7 @@ export class SetsRepository {
           reps: input.reps,
           duration_seconds: input.durationSeconds,
           weight_kg: input.weightKg,
+          weight_unit: input.weightUnit ?? 'kg',
           updated_at: new Date(),
         },
         select: setSelect,
@@ -114,6 +115,7 @@ export class SetsRepository {
           reps: input.reps,
           duration_seconds: input.durationSeconds,
           weight_kg: input.weightKg,
+          weight_unit: input.weightUnit,
           updated_at: new Date(),
         },
       });

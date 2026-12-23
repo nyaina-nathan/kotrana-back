@@ -40,6 +40,7 @@ export class ProgressRepository {
             reps: true,
             duration_seconds: true,
             weight_kg: true,
+            weight_unit: true,
           },
         },
       },
@@ -53,6 +54,8 @@ export class ProgressRepository {
       reps: set.reps,
       durationSeconds: set.duration_seconds,
       weightKg: set.weight_kg === null ? null : set.weight_kg.toNumber(),
+      weightUnit:
+        set.weight_unit === 'lbs' ? ('lbs' as const) : ('kg' as const),
     }));
 
     return {
