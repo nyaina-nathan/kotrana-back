@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidDateOnly } from '../body-weights/body-weights.dates.js';
 import { splitDaysSchema } from '../split/split.schemas.js';
 import { SYNC_ENTITIES } from './sync.types.js';
 
@@ -45,7 +46,16 @@ export const syncSetDataSchema = z.object({
   weightUnit: z.enum(['kg', 'lbs']).optional(),
 });
 
+export const syncBodyWeightDataSchema = z.object({
+  weightKg: z.number().gt(0).max(999.999),
+  measuredOn: z.iso
+    .date()
+    .refine(isValidDateOnly, { message: 'Invalid calendar date' }),
+  createdAt: dateTime.optional(),
+});
+
 export type SyncExerciseData = z.infer<typeof syncExerciseDataSchema>;
 export type SyncSplitData = z.infer<typeof syncSplitDataSchema>;
 export type SyncWorkoutData = z.infer<typeof syncWorkoutDataSchema>;
 export type SyncSetData = z.infer<typeof syncSetDataSchema>;
+export type SyncBodyWeightData = z.infer<typeof syncBodyWeightDataSchema>;

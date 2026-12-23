@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthenticationModule, type Duration } from '@nestjs/authentication';
 import { ActivityModule } from './activity/activity.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { BodyWeightsModule } from './body-weights/body-weights.module.js';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { validateEnv } from './config/env.js';
 import { ExercisesModule } from './exercises/exercises.module.js';
@@ -38,6 +39,7 @@ import { WorkoutsModule } from './workouts/workouts.module.js';
     PrismaModule,
     AuthModule,
     ExercisesModule,
+    BodyWeightsModule,
     WorkoutsModule,
     ProgressModule,
     ActivityModule,

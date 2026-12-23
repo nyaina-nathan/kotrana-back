@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import type { Prisma } from '../prisma/generated/client.js';
+import {
+  formatUtcDate,
+  toUtcDate,
+} from '../body-weights/body-weights.dates.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { SplitDays } from '../split/split.types.js';
 import {
+  syncBodyWeightDataSchema,
   syncExerciseDataSchema,
   syncSetDataSchema,
   syncSplitDataSchema,
@@ -14,6 +19,7 @@ import {
   type SyncChangeRow,
 } from './sync-changes.repository.js';
 import type {
+  BodyWeightPullData,
   ExercisePullData,
   SetPullData,
   SplitPullData,
@@ -34,6 +40,7 @@ const ENTITY_ORDER: Record<SyncEntity, number> = {
   split: 1,
   workout: 2,
   set: 3,
+  bodyWeight: 4,
 };
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -151,6 +158,8 @@ export class SyncService {
         return this.applyWorkout(tx, userId, change);
       case 'set':
         return this.applySet(tx, userId, change);
+      case 'bodyWeight':
+        return this.applyBodyWeight(tx, userId, change);
     }
   }
 
@@ -586,8 +595,7 @@ export class SyncService {
     }
     const weightKg = data.weightKg ?? null;
     const weightUnit =
-      data.weightUnit ??
-      (existing?.weight_unit === 'lbs' ? 'lbs' : 'kg');
+      data.weightUnit ?? (existing?.weight_unit === 'lbs' ? 'lbs' : 'kg');
     const now = new Date();
 
     if (existing) {
@@ -629,6 +637,76 @@ export class SyncService {
     return null;
   }
 
+  private async applyBodyWeight(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    change: SyncChangeInput,
+  ): Promise<SyncRejection | null> {
+    if (change.op === 'delete') {
+      return reject(
+        change,
+        'unsupported_operation',
+        'Body weight entries cannot be deleted',
+      );
+    }
+
+    const parsed = this.parse(syncBodyWeightDataSchema, change.data);
+    if (!parsed.ok) {
+      return reject(change, 'invalid_payload', parsed.message);
+    }
+    const data = parsed.value;
+    const weightKg = Math.round(data.weightKg * 1000) / 1000;
+    const createdAt = data.createdAt ? new Date(data.createdAt) : null;
+
+    const existing = await tx.body_weights.findUnique({
+      where: { id: change.id },
+      select: {
+        user_id: true,
+        weight_kg: true,
+        measured_on: true,
+        created_at: true,
+      },
+    });
+    if (existing) {
+      if (existing.user_id !== userId) {
+        return reject(
+          change,
+          'forbidden',
+          'Body weight belongs to another user',
+        );
+      }
+      const identical =
+        existing.weight_kg.toNumber() === weightKg &&
+        formatUtcDate(existing.measured_on) === data.measuredOn &&
+        (!createdAt || existing.created_at.getTime() === createdAt.getTime());
+      if (!identical) {
+        return reject(
+          change,
+          'conflict',
+          'Body weight entries cannot be changed',
+        );
+      }
+      return null;
+    }
+
+    await tx.body_weights.create({
+      data: {
+        id: change.id,
+        user_id: userId,
+        weight_kg: weightKg,
+        measured_on: toUtcDate(data.measuredOn),
+        ...(createdAt ? { created_at: createdAt } : {}),
+      },
+    });
+    await this.syncChanges.append(tx, {
+      userId,
+      entity: 'bodyWeight',
+      entityId: change.id,
+      op: 'upsert',
+    });
+    return null;
+  }
+
   private async resolveChanges(
     rows: SyncChangeRow[],
   ): Promise<SyncPullChange[]> {
@@ -637,6 +715,7 @@ export class SyncService {
       split: new Set(),
       workout: new Set(),
       set: new Set(),
+      bodyWeight: new Set(),
     };
     for (const row of rows) {
       if (row.entity in ids) {
@@ -644,7 +723,7 @@ export class SyncService {
       }
     }
 
-    const [exercises, splits, workouts, sets] = await Promise.all([
+    const [exercises, splits, workouts, sets, bodyWeights] = await Promise.all([
       this.prisma.exercises.findMany({
         where: { id: { in: [...ids.exercise] } },
         select: {
@@ -693,12 +772,22 @@ export class SyncService {
           deleted_at: true,
         },
       }),
+      this.prisma.body_weights.findMany({
+        where: { id: { in: [...ids.bodyWeight] } },
+        select: {
+          id: true,
+          weight_kg: true,
+          measured_on: true,
+          created_at: true,
+        },
+      }),
     ]);
 
     const exerciseMap = new Map(exercises.map((row) => [row.id, row]));
     const splitMap = new Map(splits.map((row) => [row.id, row]));
     const workoutMap = new Map(workouts.map((row) => [row.id, row]));
     const setMap = new Map(sets.map((row) => [row.id, row]));
+    const bodyWeightMap = new Map(bodyWeights.map((row) => [row.id, row]));
 
     return rows.map((row): SyncPullChange => {
       const seq = Number(row.seq);
@@ -749,6 +838,19 @@ export class SyncService {
           durationMinutes: workout.duration_minutes,
           notes: workout.notes,
           updatedAt: workout.updated_at.toISOString(),
+        };
+        return { ...base, op: 'upsert', data };
+      }
+
+      if (entity === 'bodyWeight') {
+        const bodyWeight = bodyWeightMap.get(row.entity_id);
+        if (!bodyWeight) {
+          return { ...base, op: 'delete', data: null };
+        }
+        const data: BodyWeightPullData = {
+          weightKg: bodyWeight.weight_kg.toNumber(),
+          measuredOn: formatUtcDate(bodyWeight.measured_on),
+          createdAt: bodyWeight.created_at.toISOString(),
         };
         return { ...base, op: 'upsert', data };
       }

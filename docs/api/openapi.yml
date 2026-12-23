@@ -17,6 +17,8 @@ info:
     - Built-in exercises cannot be renamed or archived.
     - Progress and activity only count finished workouts.
     - Activity groups workouts by the UTC date of `performedAt`.
+    - Body weight readings are an append-only per-user history stored in
+      kilograms. They cannot be updated or deleted through the API or sync.
     - Deletes of workouts, sets, and splits are soft deletes: the rows are
       hidden from every REST read endpoint and surface as `op: delete`
       tombstones through `/sync`. Archiving a custom exercise also propagates
@@ -37,6 +39,8 @@ tags:
     description: Previous performance and progress history for an exercise.
   - name: Activity
     description: Daily workout counts.
+  - name: Body weights
+    description: Per-user body weight history.
   - name: Splits
     description: Informational weekly workout splits.
   - name: Sync
@@ -690,6 +694,69 @@ paths:
                     count: 2
                   - date: '2026-12-21'
                     count: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /body-weights:
+    get:
+      tags: [Body weights]
+      summary: List the current user's body weight history
+      description: |
+        Returns readings newest first, ordered by measurement date and then
+        recording time. `from` and `to` are inclusive measurement-date bounds.
+      operationId: listBodyWeights
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        '200':
+          description: Body weight readings owned by the user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BodyWeightList'
+              example:
+                data:
+                  - id: 9b2f6c1a-4d3e-4a8b-9c0d-1e2f3a4b5c6d
+                    weightKg: 72.4
+                    measuredOn: '2026-12-23'
+                    createdAt: '2026-12-23T08:15:00Z'
+                  - id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                    weightKg: 72.8
+                    measuredOn: '2026-12-20'
+                    createdAt: '2026-12-20T07:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Body weights]
+      summary: Record a body weight
+      description: |
+        Appends a new immutable history entry. `weightKg` is always stored in
+        kilograms (rounded to three decimals), independent of the unit the
+        client used for input or display. When `measuredOn` is omitted, the
+        server uses its current UTC date; clients should send the user's local
+        date when they need it to match the user's calendar day. Several
+        readings on the same day are allowed.
+      operationId: createBodyWeight
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBodyWeightRequest'
+            example:
+              weightKg: 72.4
+              measuredOn: '2026-12-23'
+      responses:
+        '201':
+          description: Body weight recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BodyWeight'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1472,6 +1539,53 @@ components:
           type: integer
           minimum: 0
           description: Number of finished workouts on that day.
+    BodyWeight:
+      type: object
+      required: [id, weightKg, measuredOn, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        weightKg:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 999.999
+          description: Body weight stored in kilograms.
+          example: 72.4
+        measuredOn:
+          type: string
+          format: date
+          description: Calendar day of the measurement.
+          example: '2026-12-23'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the entry was recorded.
+    BodyWeightList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BodyWeight'
+    CreateBodyWeightRequest:
+      type: object
+      required: [weightKg]
+      properties:
+        weightKg:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 999.999
+          description: Body weight in kilograms, rounded to three decimals.
+          example: 72.4
+        measuredOn:
+          type: string
+          format: date
+          description: |
+            Measurement day in `YYYY-MM-DD` form. Defaults to the server's
+            current UTC date when omitted. Backdating is allowed.
+          example: '2026-12-23'
     SyncRequest:
       type: object
       properties:
@@ -1493,7 +1607,7 @@ components:
       properties:
         entity:
           type: string
-          enum: [exercise, split, workout, set]
+          enum: [exercise, split, workout, set, bodyWeight]
         id:
           type: string
           format: uuid
@@ -1511,6 +1625,10 @@ components:
             workout: `{ performedAt, finishedAt, durationMinutes, notes }`.
             set: `{ workoutId, exerciseId, position, reps, durationSeconds,
             weightKg, weightUnit? }`.
+            bodyWeight: `{ weightKg, measuredOn, createdAt? }`. Entries are
+            immutable: retrying an identical upsert is accepted as a no-op,
+            changing one is rejected with `conflict`, and deletes are rejected
+            with `unsupported_operation`.
     SyncPullChange:
       type: object
       required: [seq, entity, id, op, data]
@@ -1520,7 +1638,7 @@ components:
           minimum: 1
         entity:
           type: string
-          enum: [exercise, split, workout, set]
+          enum: [exercise, split, workout, set, bodyWeight]
         id:
           type: string
           format: uuid
@@ -1535,15 +1653,17 @@ components:
             trackingType, isCustom, archivedAt }`, where a non-null
             `archivedAt` means archived. Split upsert data adds `createdAt` and
             `updatedAt`; workout upsert data adds `updatedAt`; set upsert data
-            has the request upsert shape. Rows that no longer exist are emitted
-            as `op: delete` with null data.
+            has the request upsert shape; bodyWeight upsert data is
+            `{ weightKg, measuredOn, createdAt }`. Rows that no longer exist
+            are emitted as `op: delete` with null data; body weights are never
+            deleted.
     SyncRejection:
       type: object
       required: [entity, id, code, message]
       properties:
         entity:
           type: string
-          enum: [exercise, split, workout, set]
+          enum: [exercise, split, workout, set, bodyWeight]
         id:
           type: string
         code:
@@ -1551,7 +1671,8 @@ components:
           description: |
             Stable rejection code: `invalid_payload`, `forbidden`,
             `parent_deleted`, `unknown_exercise`, `duplicate_name`,
-            `tracking_type_mismatch`, `archived`, or `invalid_reference`.
+            `tracking_type_mismatch`, `archived`, `invalid_reference`,
+            `conflict`, or `unsupported_operation`.
         message:
           type: string
     SyncAccepted:
@@ -1560,7 +1681,7 @@ components:
       properties:
         entity:
           type: string
-          enum: [exercise, split, workout, set]
+          enum: [exercise, split, workout, set, bodyWeight]
         id:
           type: string
     SyncBuiltinExercise:

@@ -2,7 +2,13 @@ import type { TrackingType } from '../exercises/exercises.types.js';
 import type { SplitDays } from '../split/split.types.js';
 import type { WeightUnit } from '../workouts/workouts.types.js';
 
-export const SYNC_ENTITIES = ['exercise', 'split', 'workout', 'set'] as const;
+export const SYNC_ENTITIES = [
+  'exercise',
+  'split',
+  'workout',
+  'set',
+  'bodyWeight',
+] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
 
 export type SyncOp = 'upsert' | 'delete';
@@ -64,8 +70,18 @@ export interface SetPullData {
   weightUnit: WeightUnit;
 }
 
+export interface BodyWeightPullData {
+  weightKg: number;
+  measuredOn: string;
+  createdAt: string;
+}
+
 export type SyncPullData =
-  ExercisePullData | SplitPullData | WorkoutPullData | SetPullData;
+  | ExercisePullData
+  | SplitPullData
+  | WorkoutPullData
+  | SetPullData
+  | BodyWeightPullData;
 
 export interface SyncPullChange {
   seq: number;
