@@ -42,7 +42,7 @@ export class ExercisesService {
     if (exercise.userId === null) {
       throw new BadRequestException('Built-in exercises cannot be renamed');
     }
-    return this.exercises.rename(id, input.name);
+    return this.exercises.rename(id, userId, input.name);
   }
 
   async archive(userId: string, id: string): Promise<void> {
@@ -50,7 +50,7 @@ export class ExercisesService {
     if (exercise.userId === null) {
       throw new BadRequestException('Built-in exercises cannot be archived');
     }
-    await this.exercises.archive(id);
+    await this.exercises.archive(id, userId);
   }
 
   private async findOwned(userId: string, id: string): Promise<ExerciseRecord> {

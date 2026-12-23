@@ -52,7 +52,11 @@ export class SetsService {
       );
     }
 
-    return this.sets.update(id, input);
+    const updated = await this.sets.update(id, userId, input);
+    if (!updated) {
+      throw new NotFoundException('Set not found');
+    }
+    return updated;
   }
 
   async remove(userId: string, id: string): Promise<void> {

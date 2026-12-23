@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../prisma/generated/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SyncChangesRepository } from '../sync/sync-changes.repository.js';
 import {
   setSelect,
   toWorkout,
@@ -35,18 +36,30 @@ export interface ListWorkoutsFilters {
 
 @Injectable()
 export class WorkoutsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly syncChanges: SyncChangesRepository,
+  ) {}
 
   async create(userId: string, input: CreateWorkoutInput): Promise<Workout> {
-    const row = await this.prisma.workouts.create({
-      data: {
-        user_id: userId,
-        performed_at: input.performedAt,
-        notes: input.notes,
-      },
-      select: workoutSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.workouts.create({
+        data: {
+          user_id: userId,
+          performed_at: input.performedAt,
+          notes: input.notes,
+          updated_at: new Date(),
+        },
+        select: workoutSelect,
+      });
+      await this.syncChanges.append(tx, {
+        userId,
+        entity: 'workout',
+        entityId: row.id,
+        op: 'upsert',
+      });
+      return toWorkout(row);
     });
-    return toWorkout(row);
   }
 
   async list(
@@ -55,6 +68,7 @@ export class WorkoutsRepository {
   ): Promise<PaginatedWorkouts> {
     const where: Prisma.workoutsWhereInput = {
       user_id: userId,
+      deleted_at: null,
       ...(filters.from || filters.to
         ? {
             performed_at: {
@@ -68,7 +82,10 @@ export class WorkoutsRepository {
     const [rows, total] = await Promise.all([
       this.prisma.workouts.findMany({
         where,
-        select: { ...workoutSelect, _count: { select: { sets: true } } },
+        select: {
+          ...workoutSelect,
+          _count: { select: { sets: { where: { deleted_at: null } } } },
+        },
         orderBy: [{ performed_at: 'desc' }, { id: 'desc' }],
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
@@ -95,7 +112,7 @@ export class WorkoutsRepository {
 
     const groups = await this.prisma.sets.groupBy({
       by: ['workout_id', 'exercise_id'],
-      where: { workout_id: { in: workoutIds } },
+      where: { workout_id: { in: workoutIds }, deleted_at: null },
     });
 
     const counts = new Map<string, number>();
@@ -107,10 +124,14 @@ export class WorkoutsRepository {
 
   async findDetail(id: string, userId: string): Promise<WorkoutDetail | null> {
     const row = await this.prisma.workouts.findFirst({
-      where: { id, user_id: userId },
+      where: { id, user_id: userId, deleted_at: null },
       select: {
         ...workoutSelect,
-        sets: { select: setSelect, orderBy: { position: 'asc' } },
+        sets: {
+          where: { deleted_at: null },
+          select: setSelect,
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        },
       },
     });
     if (!row) {
@@ -124,29 +145,54 @@ export class WorkoutsRepository {
     userId: string,
     input: UpdateWorkoutInput,
   ): Promise<Workout | null> {
-    const updated = await this.prisma.workouts.updateMany({
-      where: { id, user_id: userId },
-      data: {
-        performed_at: input.performedAt,
-        notes: input.notes,
-      },
-    });
-    if (updated.count === 0) {
-      return null;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.workouts.updateMany({
+        where: { id, user_id: userId, deleted_at: null },
+        data: {
+          performed_at: input.performedAt,
+          notes: input.notes,
+          updated_at: new Date(),
+        },
+      });
+      if (updated.count === 0) {
+        return null;
+      }
 
-    const row = await this.prisma.workouts.findUnique({
-      where: { id },
-      select: workoutSelect,
+      const row = await tx.workouts.findUnique({
+        where: { id },
+        select: workoutSelect,
+      });
+      if (!row) {
+        return null;
+      }
+      await this.syncChanges.append(tx, {
+        userId,
+        entity: 'workout',
+        entityId: id,
+        op: 'upsert',
+      });
+      return toWorkout(row);
     });
-    return row ? toWorkout(row) : null;
   }
 
   async delete(id: string, userId: string): Promise<boolean> {
-    const result = await this.prisma.workouts.deleteMany({
-      where: { id, user_id: userId },
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const result = await tx.workouts.updateMany({
+        where: { id, user_id: userId, deleted_at: null },
+        data: { deleted_at: now, updated_at: now },
+      });
+      if (result.count === 0) {
+        return false;
+      }
+      await this.syncChanges.append(tx, {
+        userId,
+        entity: 'workout',
+        entityId: id,
+        op: 'delete',
+      });
+      return true;
     });
-    return result.count > 0;
   }
 
   async finish(
@@ -157,14 +203,15 @@ export class WorkoutsRepository {
   ): Promise<FinishResult | null> {
     return this.prisma.$transaction(async (tx) => {
       const workout = await tx.workouts.findFirst({
-        where: { id, user_id: userId },
+        where: { id, user_id: userId, deleted_at: null },
         select: {
           id: true,
           performed_at: true,
           finished_at: true,
           duration_minutes: true,
           sets: {
-            orderBy: { position: 'asc' },
+            where: { deleted_at: null },
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
             select: {
               exercise_id: true,
               reps: true,
@@ -195,7 +242,14 @@ export class WorkoutsRepository {
           data: {
             finished_at: finishedAt,
             duration_minutes: durationMinutes,
+            updated_at: new Date(),
           },
+        });
+        await this.syncChanges.append(tx, {
+          userId,
+          entity: 'workout',
+          entityId: workout.id,
+          op: 'upsert',
         });
       }
 
@@ -225,7 +279,8 @@ export class WorkoutsRepository {
             user_id: userId,
             finished_at: { not: null },
             id: { not: workout.id },
-            sets: { some: { exercise_id: exerciseId } },
+            deleted_at: null,
+            sets: { some: { exercise_id: exerciseId, deleted_at: null } },
           },
           orderBy: [{ performed_at: 'desc' }, { id: 'desc' }],
           select: { id: true },
@@ -237,6 +292,7 @@ export class WorkoutsRepository {
             where: {
               workout_id: previousWorkout.id,
               exercise_id: exerciseId,
+              deleted_at: null,
             },
             _sum: { reps: true, duration_seconds: true },
           });

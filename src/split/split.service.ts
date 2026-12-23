@@ -33,7 +33,7 @@ export class SplitService {
 
   async remove(userId: string, id: string): Promise<void> {
     await this.findOwned(userId, id);
-    await this.splits.remove(id);
+    await this.splits.remove(id, userId);
   }
 
   private async findOwned(userId: string, id: string): Promise<SplitRecord> {

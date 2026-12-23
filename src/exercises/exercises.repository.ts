@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '../prisma/generated/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SyncChangesRepository } from '../sync/sync-changes.repository.js';
 import type { Exercise, TrackingType } from './exercises.types.js';
 
 const exerciseSelect = {
@@ -44,7 +45,10 @@ function toRecord(row: ExerciseRow): ExerciseRecord {
 
 @Injectable()
 export class ExercisesRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly syncChanges: SyncChangesRepository,
+  ) {}
 
   async listVisible(userId: string, search?: string): Promise<Exercise[]> {
     const rows = await this.prisma.exercises.findMany({
@@ -72,15 +76,24 @@ export class ExercisesRepository {
     input: { name: string; trackingType: TrackingType },
   ): Promise<Exercise> {
     try {
-      const row = await this.prisma.exercises.create({
-        data: {
-          user_id: userId,
-          name: input.name,
-          tracking_type: input.trackingType,
-        },
-        select: exerciseSelect,
+      return await this.prisma.$transaction(async (tx) => {
+        const row = await tx.exercises.create({
+          data: {
+            user_id: userId,
+            name: input.name,
+            tracking_type: input.trackingType,
+            updated_at: new Date(),
+          },
+          select: exerciseSelect,
+        });
+        await this.syncChanges.append(tx, {
+          userId,
+          entity: 'exercise',
+          entityId: row.id,
+          op: 'upsert',
+        });
+        return toExercise(row);
       });
-      return toExercise(row);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -92,14 +105,22 @@ export class ExercisesRepository {
     }
   }
 
-  async rename(id: string, name: string): Promise<Exercise> {
+  async rename(id: string, userId: string, name: string): Promise<Exercise> {
     try {
-      const row = await this.prisma.exercises.update({
-        where: { id },
-        data: { name },
-        select: exerciseSelect,
+      return await this.prisma.$transaction(async (tx) => {
+        const row = await tx.exercises.update({
+          where: { id },
+          data: { name, updated_at: new Date() },
+          select: exerciseSelect,
+        });
+        await this.syncChanges.append(tx, {
+          userId,
+          entity: 'exercise',
+          entityId: row.id,
+          op: 'upsert',
+        });
+        return toExercise(row);
       });
-      return toExercise(row);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -111,10 +132,19 @@ export class ExercisesRepository {
     }
   }
 
-  async archive(id: string): Promise<void> {
-    await this.prisma.exercises.update({
-      where: { id },
-      data: { archived_at: new Date() },
+  async archive(id: string, userId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.exercises.update({
+        where: { id },
+        data: { archived_at: now, updated_at: now },
+      });
+      await this.syncChanges.append(tx, {
+        userId,
+        entity: 'exercise',
+        entityId: id,
+        op: 'delete',
+      });
     });
   }
 }

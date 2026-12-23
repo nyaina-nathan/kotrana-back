@@ -17,6 +17,7 @@ export class ActivityRepository {
     const workouts = await this.prisma.workouts.findMany({
       where: {
         user_id: userId,
+        deleted_at: null,
         finished_at: { not: null },
         performed_at: { gte: range.start, lt: range.endExclusive },
       },

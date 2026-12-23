@@ -24,7 +24,8 @@ export class ProgressRepository {
     const workout = await this.prisma.workouts.findFirst({
       where: {
         user_id: userId,
-        sets: { some: { exercise_id: exerciseId } },
+        deleted_at: null,
+        sets: { some: { exercise_id: exerciseId, deleted_at: null } },
         ...(excludeWorkoutId ? { id: { not: excludeWorkoutId } } : {}),
       },
       orderBy: [{ performed_at: 'desc' }, { id: 'desc' }],
@@ -32,8 +33,8 @@ export class ProgressRepository {
         id: true,
         performed_at: true,
         sets: {
-          where: { exercise_id: exerciseId },
-          orderBy: { position: 'asc' },
+          where: { exercise_id: exerciseId, deleted_at: null },
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
           select: {
             position: true,
             reps: true,
@@ -74,8 +75,9 @@ export class ProgressRepository {
     const workouts = await this.prisma.workouts.findMany({
       where: {
         user_id: userId,
+        deleted_at: null,
         finished_at: { not: null },
-        sets: { some: { exercise_id: exerciseId } },
+        sets: { some: { exercise_id: exerciseId, deleted_at: null } },
         ...(filters.from || filters.to
           ? {
               performed_at: {
@@ -90,7 +92,7 @@ export class ProgressRepository {
         id: true,
         performed_at: true,
         sets: {
-          where: { exercise_id: exerciseId },
+          where: { exercise_id: exerciseId, deleted_at: null },
           select: { reps: true, duration_seconds: true },
         },
       },
