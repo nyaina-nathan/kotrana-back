@@ -5,9 +5,14 @@ info:
   description: |
     JSON API for tracking exercises, workouts, sets, and progress.
 
-    All routes except register, login, and refresh require authentication.
-    Authentication uses a JWT stored in the HTTP-only `access_token` cookie;
-    the refresh endpoint uses the HTTP-only `refresh_token` cookie.
+    All routes except register, login, refresh, and logout require
+    authentication. Send the access token as `Authorization: Bearer <token>`.
+    Login and refresh return a token pair; the client sends the opaque refresh
+    token to refresh and logout.
+
+    During the transition, the API also accepts the access token from the
+    HTTP-only `access_token` cookie and still sets both auth cookies on login
+    and refresh, so cookie-based clients keep working.
 
     ## Access rules
 
@@ -28,7 +33,7 @@ servers:
     description: API base path
 tags:
   - name: Auth
-    description: Registration, session cookies, and the current user.
+    description: Registration, token sessions, and the current user.
   - name: Exercises
     description: Built-in and custom exercises.
   - name: Workouts
@@ -46,6 +51,7 @@ tags:
   - name: Sync
     description: Offline change upload and delta pull.
 security:
+  - bearerAuth: []
   - cookieAuth: []
 paths:
   /auth/register:
@@ -84,7 +90,9 @@ paths:
     post:
       tags: [Auth]
       summary: Log in
-      description: Sets the access and refresh cookies.
+      description: |
+        Returns the user fields alongside a token pair. During the transition
+        it also sets the access and refresh cookies for cookie-based clients.
       operationId: login
       security: []
       requestBody:
@@ -101,18 +109,21 @@ paths:
           description: Logged in.
           headers:
             Set-Cookie:
-              description: Sets the `access_token` and `refresh_token` HTTP-only cookies.
+              description: Sets the `access_token` and `refresh_token` HTTP-only cookies for cookie-based clients.
               schema:
                 type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/LoginResponse'
               example:
                 id: 6f1d2c3b-4a5e-4f7c-8b9d-0e1f2a3b4c5d
                 email: nathan@example.com
                 displayName: Nathan
                 createdAt: '2026-12-21T08:00:00Z'
+                accessToken: eyJhbGciOiJIUzI1NiJ9...
+                refreshToken: rt_...
+                expiresIn: 900
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -126,20 +137,36 @@ paths:
       tags: [Auth]
       summary: Refresh the session
       description: |
-        Reads the HTTP-only `refresh_token` cookie and sets new
-        `access_token` and `refresh_token` cookies.
+        Exchanges `refreshToken` from the JSON body for a new token pair and
+        revokes the old refresh token. Cookie-based clients that send no body
+        are still supported: the `refresh_token` cookie is used instead and
+        the new cookies are set as well.
       operationId: refresh
       security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
       responses:
-        '204':
-          description: New access and refresh cookies set.
+        '200':
+          description: New token pair issued.
           headers:
             Set-Cookie:
-              description: Sets rotated `access_token` and `refresh_token` HTTP-only cookies.
+              description: Sets rotated `access_token` and `refresh_token` HTTP-only cookies for cookie-based clients.
               schema:
                 type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiJ9...
+                refreshToken: rt_...
+                expiresIn: 900
         '401':
-          description: Refresh cookie is missing, invalid, expired, or revoked.
+          description: Refresh token is missing, invalid, expired, or revoked.
           content:
             application/json:
               schema:
@@ -148,8 +175,18 @@ paths:
     post:
       tags: [Auth]
       summary: Log out
-      description: Revokes the refresh token and clears the auth cookies.
+      description: |
+        Revokes the refresh token from the body (or the `refresh_token` cookie
+        for cookie-based clients) and clears the auth cookies. Requires no
+        access token; an unknown or missing token still returns `204`.
       operationId: logout
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
       responses:
         '204':
           description: Logged out and cookies cleared.
@@ -158,8 +195,6 @@ paths:
               description: Clears the `access_token` and `refresh_token` cookies.
               schema:
                 type: string
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /auth/me:
     get:
       tags: [Auth]
@@ -961,14 +996,21 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token returned by `/auth/login` and `/auth/refresh`, sent as
+        `Authorization: Bearer <accessToken>`.
     cookieAuth:
       type: apiKey
       in: cookie
       name: access_token
       description: |
-        JWT access token stored in an HTTP-only cookie. The `refresh_token`
-        HTTP-only cookie is used only by `/auth/refresh` and revoked by
-        `/auth/logout`.
+        Deprecated cookie-based access during the transition. JWT access token
+        stored in an HTTP-only cookie. The `refresh_token` HTTP-only cookie is
+        used only by `/auth/refresh` and revoked by `/auth/logout`.
   parameters:
     Id:
       name: id
@@ -1217,6 +1259,33 @@ components:
           type: string
           format: password
           writeOnly: true
+    RefreshTokenRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          description: Opaque refresh token returned by login or refresh.
+    AuthTokens:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+          description: JWT access token for the `Authorization: Bearer` header.
+        refreshToken:
+          type: string
+          description: Single-use opaque refresh token. Stored client-side.
+        expiresIn:
+          type: integer
+          description: Seconds until the access token expires.
+    LoginResponse:
+      description: |
+        The user fields plus the token pair. Flat for compatibility with
+        cookie-era clients that expect a User body.
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - $ref: '#/components/schemas/AuthTokens'
     User:
       type: object
       required: [id, email, displayName, createdAt]

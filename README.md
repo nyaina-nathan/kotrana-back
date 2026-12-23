@@ -1,10 +1,10 @@
 # kotrana-back
 
-Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and PostgreSQL. It provides cookie-based authentication, a searchable exercise library seeded from free-exercise-db, user-selected exercises, workouts with sets, and progress tracking.
+Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and PostgreSQL. It provides bearer-token authentication (with cookie fallback during the transition), a searchable exercise library seeded from free-exercise-db, user-selected exercises, workouts with sets, and progress tracking.
 
 ## Features
 
-- JWT authentication with HttpOnly `access_token` and `refresh_token` cookies, refresh-token rotation and revocation
+- JWT authentication with `Authorization: Bearer` access tokens, single-use refresh tokens, rotation and revocation (HttpOnly cookies are still accepted and set during the transition)
 - Exercise library seeded from free-exercise-db, with per-user selected exercises linked back to the library
 - Workouts with ordered sets, completion summaries, and pagination
 - Last-performance lookup and progress history per exercise
@@ -95,7 +95,7 @@ All routes are prefixed with `/api`. The full contract lives in [`docs/api/opena
 | Progress | `GET /exercises/{id}/last`, `GET /exercises/{id}/progress` |
 | Activity | `GET /activity` |
 
-Authentication uses HttpOnly cookies (`access_token` and `refresh_token`), not `Authorization: Bearer` headers. `POST /auth/register`, `/auth/login`, and `/auth/refresh` are public; every other route requires a valid access cookie. Errors always return `{ statusCode, error, message }`, where `message` may be a list of validation messages.
+Authentication uses `Authorization: Bearer <accessToken>`. `POST /auth/login` returns the user fields plus `accessToken`, `refreshToken`, and `expiresIn` (flat, so cookie-era clients keep working); `POST /auth/refresh` and `POST /auth/logout` take `{ refreshToken }` in the body. During the transition, login and refresh also set HttpOnly `access_token`/`refresh_token` cookies and the API still accepts the access cookie when no Authorization header is sent, so cookie clients keep working. `POST /auth/register`, `/auth/login`, `/auth/refresh`, and `/auth/logout` are public; every other route requires a valid access token. Errors always return `{ statusCode, error, message }`, where `message` may be a list of validation messages.
 
 > [!NOTE]
 > CORS allows exactly one origin, configured via `FRONTEND_URL`. Credentials are enabled so browsers can send the auth cookies cross-origin.
@@ -163,7 +163,7 @@ src/
   app.config.ts        global prefix, cookie parser, CORS
   app.module.ts        root module, env validation, global pipe and filter
   main.ts              bootstrap
-  auth/                registration, login, refresh tokens, cookies
+  auth/                registration, login, refresh tokens, bearer and cookie auth
   common/              exception filter, resource ID pipe
   config/              Zod environment schema
   exercises/           built-in and custom exercises

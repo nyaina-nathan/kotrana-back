@@ -43,7 +43,9 @@ export class AccessTokenCookieProvider extends AuthenticationProvider<
       ...(accessToken.type ? { type: accessToken.type } : {}),
     };
     this.verifier = new JwtVerifier(verifierOptions);
-    registry.registerProvider(this);
+    // Runs after the bearer provider: only requests without an Authorization
+    // header reach this provider.
+    registry.registerProvider(this, { order: 1 });
   }
 
   async authenticate(

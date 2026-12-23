@@ -22,12 +22,26 @@ import {
 } from './auth-cookies.js';
 import {
   loginSchema,
+  logoutSchema,
+  refreshSchema,
   registerSchema,
   type LoginRequest,
+  type LogoutRequest,
+  type RefreshRequest,
   type RegisterRequest,
 } from './auth.schemas.js';
 import type { User } from './auth.types.js';
 import { CredentialsService } from './credentials.service.js';
+
+export type AuthTokensResponse = {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+};
+
+// Flat so cookie-era clients that expect a User body keep reading the same
+// fields while new clients pick up the token pair.
+export type LoginResponse = User & AuthTokensResponse;
 
 @Controller('auth')
 export class AuthController {
@@ -51,25 +65,33 @@ export class AuthController {
   async login(
     @Body({ schema: loginSchema }) body: LoginRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<User> {
+  ): Promise<LoginResponse> {
     const user = await this.credentials.verify(body);
     if (!user) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
     const issued = await this.tokens.issue(user.id, { method: 'password' });
+    // Cookies stay set while cookie clients are still supported.
     this.cookies.set(res, issued);
-    return user;
+    return {
+      ...user,
+      accessToken: issued.accessToken,
+      refreshToken: issued.refreshToken,
+      expiresIn: issued.expiresIn,
+    };
   }
 
   @Public()
   @Post('refresh')
-  @HttpCode(204)
+  @HttpCode(200)
   async refresh(
     @Req() req: Request,
+    @Body({ schema: refreshSchema }) body: RefreshRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<void> {
-    const refreshToken = readCookie(req, REFRESH_TOKEN_COOKIE);
+  ): Promise<AuthTokensResponse> {
+    const refreshToken =
+      body?.refreshToken ?? readCookie(req, REFRESH_TOKEN_COOKIE);
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token is missing or invalid');
     }
@@ -77,6 +99,11 @@ export class AuthController {
     try {
       const issued = await this.tokens.refresh(refreshToken);
       this.cookies.set(res, issued);
+      return {
+        accessToken: issued.accessToken,
+        refreshToken: issued.refreshToken,
+        expiresIn: issued.expiresIn,
+      };
     } catch (error) {
       if (error instanceof RefreshTokenError) {
         throw new UnauthorizedException(
@@ -87,13 +114,16 @@ export class AuthController {
     }
   }
 
+  @Public()
   @Post('logout')
   @HttpCode(204)
   async logout(
     @Req() req: Request,
+    @Body({ schema: logoutSchema }) body: LogoutRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    const refreshToken = readCookie(req, REFRESH_TOKEN_COOKIE);
+    const refreshToken =
+      body?.refreshToken ?? readCookie(req, REFRESH_TOKEN_COOKIE);
     if (refreshToken) {
       await this.tokens.revoke(refreshToken);
     }

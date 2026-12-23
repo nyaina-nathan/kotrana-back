@@ -13,7 +13,39 @@ export interface TestApp {
   prisma: PrismaService;
 }
 
-export type TestAgent = ReturnType<typeof request.agent>;
+type RequestBuilder = ReturnType<ReturnType<typeof request>['get']>;
+
+/** Sends every request with `Authorization: Bearer <accessToken>`. */
+export class TestAgent {
+  constructor(
+    private readonly server: App,
+    private readonly accessToken: string,
+  ) {}
+
+  private withAuth(test: RequestBuilder): RequestBuilder {
+    return test.set('Authorization', `Bearer ${this.accessToken}`);
+  }
+
+  get(url: string): RequestBuilder {
+    return this.withAuth(request(this.server).get(url));
+  }
+
+  post(url: string): RequestBuilder {
+    return this.withAuth(request(this.server).post(url));
+  }
+
+  put(url: string): RequestBuilder {
+    return this.withAuth(request(this.server).put(url));
+  }
+
+  patch(url: string): RequestBuilder {
+    return this.withAuth(request(this.server).patch(url));
+  }
+
+  delete(url: string): RequestBuilder {
+    return this.withAuth(request(this.server).delete(url));
+  }
+}
 
 export function uniquePrefix(label: string): string {
   return `${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -45,14 +77,17 @@ export async function signUpAndIn(
     throw new Error(`Register failed with ${registered.status}`);
   }
 
-  const agent = request.agent(server);
-  const loggedIn = await agent
+  const loggedIn = await request(server)
     .post('/api/auth/login')
     .send({ email, password: 'password123' });
   if (loggedIn.status !== 200) {
     throw new Error(`Login failed with ${loggedIn.status}`);
   }
-  return agent;
+  const accessToken = (loggedIn.body as { accessToken?: unknown }).accessToken;
+  if (typeof accessToken !== 'string' || accessToken.length === 0) {
+    throw new Error('Login response did not include an access token');
+  }
+  return new TestAgent(server, accessToken);
 }
 
 export async function createTestLibraryExercise(

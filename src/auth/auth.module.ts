@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccessTokenBearerProvider } from './access-token-bearer.provider.js';
 import { AccessTokenCookieProvider } from './access-token-cookie.provider.js';
 import { AuthController } from './auth.controller.js';
 import { AuthCookies } from './auth-cookies.js';
@@ -12,6 +13,7 @@ import { UsersRepository } from './users.repository.js';
     AuthCookies,
     CredentialsService,
     UsersRepository,
+    AccessTokenBearerProvider,
     AccessTokenCookieProvider,
     PrismaRefreshTokenStore,
   ],

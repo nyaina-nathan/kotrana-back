@@ -25,6 +25,10 @@ function cookieHeader(name: string, value: string): string {
   return `${name}=${value}`;
 }
 
+function bearer(token: string): string {
+  return `Bearer ${token}`;
+}
+
 describe('Auth (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -104,7 +108,7 @@ describe('Auth (e2e)', () => {
     expect(Array.isArray(invalid.body.message)).toBe(true);
   });
 
-  it('logs in with cookies and reads the current user', async () => {
+  it('logs in with tokens and cookies and reads the current user', async () => {
     const email = nextEmail();
     expect((await register(email)).status).toBe(201);
 
@@ -122,8 +126,20 @@ describe('Auth (e2e)', () => {
 
     const { agent, response } = await login(email.toUpperCase());
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ email, displayName: 'Nathan' });
+    expect(response.body).toEqual({
+      id: expect.any(String),
+      email,
+      displayName: 'Nathan',
+      createdAt: expect.any(String),
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      expiresIn: expect.any(Number),
+    });
     expect(response.body).not.toHaveProperty('passwordHash');
+    const { accessToken, refreshToken, expiresIn, ...user } = response.body;
+    expect(accessToken).toBeTruthy();
+    expect(refreshToken).toBeTruthy();
+    expect(expiresIn).toEqual(expect.any(Number));
 
     const setCookie = response.headers['set-cookie'] as unknown as string[];
     const accessCookie = setCookie.find((cookie) =>
@@ -139,11 +155,30 @@ describe('Auth (e2e)', () => {
     expect(refreshCookie).toContain('SameSite=Lax');
     expect(refreshCookie).toContain('Path=/');
 
-    const me = await agent.get('/api/auth/me');
-    expect(me.status).toBe(200);
-    expect(me.body).toEqual(response.body);
+    const server = app.getHttpServer();
 
-    const anonymous = await request(app.getHttpServer()).get('/api/auth/me');
+    const meWithBearer = await request(server)
+      .get('/api/auth/me')
+      .set('Authorization', bearer(response.body.accessToken));
+    expect(meWithBearer.status).toBe(200);
+    expect(meWithBearer.body).toEqual(user);
+
+    // Cookie clients keep working during the transition.
+    const meWithCookie = await agent.get('/api/auth/me');
+    expect(meWithCookie.status).toBe(200);
+    expect(meWithCookie.body).toEqual(user);
+
+    const meWithBoth = await agent
+      .get('/api/auth/me')
+      .set('Authorization', bearer(response.body.accessToken));
+    expect(meWithBoth.status).toBe(200);
+
+    const invalidBearer = await request(server)
+      .get('/api/auth/me')
+      .set('Authorization', bearer('not-a-jwt'));
+    expect(invalidBearer.status).toBe(401);
+
+    const anonymous = await request(server).get('/api/auth/me');
     expect(anonymous.status).toBe(401);
     expect(anonymous.body).toEqual({
       statusCode: 401,
@@ -153,6 +188,51 @@ describe('Auth (e2e)', () => {
   });
 
   it('rotates refresh tokens once and revokes the family on reuse', async () => {
+    const email = nextEmail();
+    expect((await register(email)).status).toBe(201);
+    const { response } = await login(email);
+    expect(response.status).toBe(200);
+
+    const oldRefresh = response.body.refreshToken as string;
+    expect(oldRefresh).toBeTruthy();
+    const server = app.getHttpServer();
+
+    const rotated = await request(server)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: oldRefresh });
+    expect(rotated.status).toBe(200);
+    expect(rotated.body).toEqual({
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      expiresIn: expect.any(Number),
+    });
+    const newRefresh = rotated.body.refreshToken as string;
+    expect(newRefresh).not.toBe(oldRefresh);
+
+    const me = await request(server)
+      .get('/api/auth/me')
+      .set('Authorization', bearer(rotated.body.accessToken as string));
+    expect(me.status).toBe(200);
+
+    const reused = await request(server)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: oldRefresh });
+    expect(reused.status).toBe(401);
+    expect(reused.body).toMatchObject({
+      statusCode: 401,
+      error: 'Unauthorized',
+    });
+
+    const afterReuse = await request(server)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: newRefresh });
+    expect(afterReuse.status).toBe(401);
+
+    const missing = await request(server).post('/api/auth/refresh');
+    expect(missing.status).toBe(401);
+  });
+
+  it('still refreshes cookie clients during the transition', async () => {
     const email = nextEmail();
     expect((await register(email)).status).toBe(201);
     const { agent, response } = await login(email);
@@ -165,7 +245,7 @@ describe('Auth (e2e)', () => {
     expect(oldRefresh).toBeTruthy();
 
     const rotated = await agent.post('/api/auth/refresh');
-    expect(rotated.status).toBe(204);
+    expect(rotated.status).toBe(200);
     const newRefresh = cookieValues(
       rotated.headers['set-cookie'] as unknown as string[],
       'refresh_token',
@@ -177,18 +257,9 @@ describe('Auth (e2e)', () => {
       .post('/api/auth/refresh')
       .set('Cookie', cookieHeader('refresh_token', oldRefresh));
     expect(reused.status).toBe(401);
-    expect(reused.body).toMatchObject({
-      statusCode: 401,
-      error: 'Unauthorized',
-    });
 
     const afterReuse = await agent.post('/api/auth/refresh');
     expect(afterReuse.status).toBe(401);
-
-    const missing = await request(app.getHttpServer()).post(
-      '/api/auth/refresh',
-    );
-    expect(missing.status).toBe(401);
   });
 
   it('allows only the configured frontend origin with credentials', async () => {
@@ -217,16 +288,16 @@ describe('Auth (e2e)', () => {
     expect(denied.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('logs out, clears cookies, and revokes the refresh token', async () => {
+  it('logs out with a refresh token, clears cookies, and revokes the token', async () => {
     const email = nextEmail();
     expect((await register(email)).status).toBe(201);
-    const { agent, response } = await login(email);
-    const refresh = cookieValues(
-      response.headers['set-cookie'] as unknown as string[],
-      'refresh_token',
-    )[0];
+    const { response } = await login(email);
+    const refresh = response.body.refreshToken as string;
+    const server = app.getHttpServer();
 
-    const loggedOut = await agent.post('/api/auth/logout');
+    const loggedOut = await request(server)
+      .post('/api/auth/logout')
+      .send({ refreshToken: refresh });
     expect(loggedOut.status).toBe(204);
     const cleared = loggedOut.headers['set-cookie'] as unknown as string[];
     expect(cleared.some((cookie) => cookie.startsWith('access_token=;'))).toBe(
@@ -236,17 +307,28 @@ describe('Auth (e2e)', () => {
       true,
     );
 
-    const me = await agent.get('/api/auth/me');
-    expect(me.status).toBe(401);
-
-    const refreshAfterLogout = await request(app.getHttpServer())
+    const refreshAfterLogout = await request(server)
       .post('/api/auth/refresh')
-      .set('Cookie', cookieHeader('refresh_token', refresh));
+      .send({ refreshToken: refresh });
     expect(refreshAfterLogout.status).toBe(401);
 
-    const anonymousLogout = await request(app.getHttpServer()).post(
-      '/api/auth/logout',
-    );
-    expect(anonymousLogout.status).toBe(401);
+    // Cookie clients can still log out without a body.
+    const cookieSession = await login(email);
+    const cookieRefresh = cookieValues(
+      cookieSession.response.headers['set-cookie'] as unknown as string[],
+      'refresh_token',
+    )[0];
+    const cookieLoggedOut = await cookieSession.agent.post('/api/auth/logout');
+    expect(cookieLoggedOut.status).toBe(204);
+    const me = await cookieSession.agent.get('/api/auth/me');
+    expect(me.status).toBe(401);
+    const cookieRefreshAfterLogout = await request(server)
+      .post('/api/auth/refresh')
+      .set('Cookie', cookieHeader('refresh_token', cookieRefresh));
+    expect(cookieRefreshAfterLogout.status).toBe(401);
+
+    // Logging out without any token is a no-op, not an auth check.
+    const anonymousLogout = await request(server).post('/api/auth/logout');
+    expect(anonymousLogout.status).toBe(204);
   });
 });
