@@ -19,6 +19,11 @@ export const listWorkoutsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).default(20),
 });
 
+export const finishWorkoutSchema = z.object({
+  finishedAt: dateTime.optional(),
+});
+
 export type CreateWorkoutRequest = z.infer<typeof createWorkoutSchema>;
 export type UpdateWorkoutRequest = z.infer<typeof updateWorkoutSchema>;
 export type ListWorkoutsQuery = z.infer<typeof listWorkoutsQuerySchema>;
+export type FinishWorkoutRequest = z.infer<typeof finishWorkoutSchema>;

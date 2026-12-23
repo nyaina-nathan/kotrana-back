@@ -149,7 +149,11 @@ export class WorkoutsRepository {
     return result.count > 0;
   }
 
-  async finish(id: string, userId: string): Promise<FinishResult | null> {
+  async finish(
+    id: string,
+    userId: string,
+    requestedFinishedAt?: Date,
+  ): Promise<FinishResult | null> {
     return this.prisma.$transaction(async (tx) => {
       const workout = await tx.workouts.findFirst({
         where: { id, user_id: userId },
@@ -171,7 +175,8 @@ export class WorkoutsRepository {
         return null;
       }
 
-      const finishedAt = workout.finished_at ?? new Date();
+      const finishedAt =
+        workout.finished_at ?? requestedFinishedAt ?? new Date();
       if (workout.finished_at === null) {
         await tx.workouts.update({
           where: { id: workout.id },

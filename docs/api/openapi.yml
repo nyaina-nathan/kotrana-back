@@ -427,9 +427,21 @@ paths:
         Marks the workout as finished and returns each exercise's total
         compared with the user's previous finished workout. `previousTotal`
         and `difference` are `null` the first time.
+
+        Send an optional `finishedAt` to record when the workout ended;
+        it must not be before `performedAt`. Repeating the request keeps
+        the original `finishedAt`.
       operationId: finishWorkout
       parameters:
         - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinishWorkoutRequest'
+            example:
+              finishedAt: '2026-12-21T17:40:00Z'
       responses:
         '200':
           description: Workout finished with per-exercise totals.
@@ -447,6 +459,8 @@ paths:
                     previousTotal: 40
                     total: 48
                     difference: 8
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -923,8 +937,7 @@ components:
     SplitDays:
       type: object
       description: Informational label for each weekday.
-      required:
-        [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+      required: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
       additionalProperties: false
       properties:
         monday:
@@ -1113,6 +1126,13 @@ components:
           format: date-time
         notes:
           type: string
+    FinishWorkoutRequest:
+      type: object
+      properties:
+        finishedAt:
+          type: string
+          format: date-time
+          description: When the workout ended; defaults to the current time.
     WorkoutListItem:
       allOf:
         - $ref: '#/components/schemas/Workout'

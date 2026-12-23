@@ -1,6 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type {
   CreateWorkoutRequest,
+  FinishWorkoutRequest,
   ListWorkoutsQuery,
   UpdateWorkoutRequest,
 } from './workouts.schemas.js';
@@ -68,8 +73,26 @@ export class WorkoutsService {
     }
   }
 
-  async finish(userId: string, id: string): Promise<FinishResult> {
-    const result = await this.workouts.finish(id, userId);
+  async finish(
+    userId: string,
+    id: string,
+    input: FinishWorkoutRequest | undefined,
+  ): Promise<FinishResult> {
+    const workout = await this.workouts.findDetail(id, userId);
+    if (!workout) {
+      throw new NotFoundException('Workout not found');
+    }
+
+    const finishedAt = input?.finishedAt
+      ? new Date(input.finishedAt)
+      : undefined;
+    if (finishedAt && finishedAt.getTime() < workout.performedAt.getTime()) {
+      throw new BadRequestException(
+        'finishedAt must not be before performedAt',
+      );
+    }
+
+    const result = await this.workouts.finish(id, userId, finishedAt);
     if (!result) {
       throw new NotFoundException('Workout not found');
     }

@@ -14,9 +14,11 @@ import type { User } from '../auth/auth.types.js';
 import { resourceIdPipe } from '../common/resource-id.pipe.js';
 import {
   createWorkoutSchema,
+  finishWorkoutSchema,
   listWorkoutsQuerySchema,
   updateWorkoutSchema,
   type CreateWorkoutRequest,
+  type FinishWorkoutRequest,
   type ListWorkoutsQuery,
   type UpdateWorkoutRequest,
 } from './workouts.schemas.js';
@@ -79,8 +81,10 @@ export class WorkoutsController {
   @HttpCode(200)
   finish(
     @Param('id', resourceIdPipe) id: string,
+    @Body({ schema: finishWorkoutSchema.optional() })
+    body: FinishWorkoutRequest | undefined,
     @CurrentUser() user: User,
   ): Promise<FinishResult> {
-    return this.workouts.finish(user.id, id);
+    return this.workouts.finish(user.id, id, body);
   }
 }

@@ -498,4 +498,36 @@ describe('Workouts and sets (e2e)', () => {
     expect(emptyFinish.body.exercises).toEqual([]);
     expect(emptyFinish.body.finishedAt).toEqual(expect.any(String));
   });
+
+  it('accepts an explicit finish time and rejects one before the workout started', async () => {
+    const finishAgent = await signUpAndIn(context.app, nextEmail());
+
+    const workout = (
+      await finishAgent
+        .post('/api/workouts')
+        .send({ performedAt: '2026-02-03T10:00:00Z' })
+    ).body;
+    await finishAgent
+      .post(`/api/workouts/${workout.id}/sets`)
+      .send({ exerciseId: pushUpId, reps: 10 });
+
+    const tooEarly = await finishAgent
+      .post(`/api/workouts/${workout.id}/finish`)
+      .send({ finishedAt: '2026-02-03T09:59:59Z' });
+    expect(tooEarly.status).toBe(400);
+
+    const explicitFinish = await finishAgent
+      .post(`/api/workouts/${workout.id}/finish`)
+      .send({ finishedAt: '2026-02-03T11:15:00Z' });
+    expect(explicitFinish.status).toBe(200);
+    expect(explicitFinish.body.finishedAt).toBe('2026-02-03T11:15:00.000Z');
+
+    const repeatWithOtherTime = await finishAgent
+      .post(`/api/workouts/${workout.id}/finish`)
+      .send({ finishedAt: '2026-02-03T12:00:00Z' });
+    expect(repeatWithOtherTime.status).toBe(200);
+    expect(repeatWithOtherTime.body.finishedAt).toBe(
+      '2026-02-03T11:15:00.000Z',
+    );
+  });
 });
