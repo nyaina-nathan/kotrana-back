@@ -7,6 +7,8 @@ FROM deps AS build
 WORKDIR /app
 COPY prisma ./prisma
 COPY prisma7.config.ts ./
+# Prisma infers import extensions from tsconfig.json; copy it before generating.
+COPY tsconfig.json ./
 RUN npm run prisma:generate
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
