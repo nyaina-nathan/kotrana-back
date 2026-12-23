@@ -17,6 +17,10 @@ info:
     - Built-in exercises cannot be renamed or archived.
     - Progress and activity only count finished workouts.
     - Activity groups workouts by the UTC date of `performedAt`.
+    - Deletes of workouts, sets, and splits are soft deletes: the rows are
+      hidden from every REST read endpoint and surface as `op: delete`
+      tombstones through `/sync`. Archiving a custom exercise also propagates
+      through `/sync`.
 servers:
   - url: /api
     description: API base path
@@ -35,6 +39,8 @@ tags:
     description: Daily workout counts.
   - name: Splits
     description: Informational weekly workout splits.
+  - name: Sync
+    description: Offline change upload and delta pull.
 security:
   - cookieAuth: []
 paths:
@@ -267,8 +273,9 @@ paths:
       tags: [Exercises]
       summary: Archive a custom exercise
       description: |
-        Archives the exercise. Built-in exercises cannot be archived, and
-        exercises owned by another user are reported as `404`.
+        Archives the exercise (a soft-delete tombstone propagated through
+        `/sync`). Built-in exercises cannot be archived, and exercises owned by
+        another user are reported as `404`.
       operationId: archiveExercise
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -409,6 +416,9 @@ paths:
     delete:
       tags: [Workouts]
       summary: Delete a workout
+      description: |
+        Soft-deletes the workout. It is hidden from REST reads and emitted as
+        an `op: delete` change through `/sync`.
       operationId: deleteWorkout
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -551,6 +561,9 @@ paths:
     delete:
       tags: [Sets]
       summary: Delete a set
+      description: |
+        Soft-deletes the set. It is hidden from REST reads and emitted as an
+        `op: delete` change through `/sync`.
       operationId: deleteSet
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -778,6 +791,9 @@ paths:
     delete:
       tags: [Splits]
       summary: Delete a split
+      description: |
+        Soft-deletes the split and clears its active flag. It is hidden from
+        REST reads and emitted as an `op: delete` change through `/sync`.
       operationId: deleteSplit
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -788,6 +804,39 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /sync:
+    post:
+      tags: [Sync]
+      summary: Push offline changes and pull deltas
+      description: |
+        Applies client-authored upserts and soft deletes in dependency order
+        (exercise, split, workout, set), then returns change log entries with
+        `seq` greater than `cursor` (up to 500 per call). Any change whose `id`
+        already belongs to another user is rejected with `forbidden`. Invalid
+        individual changes are skipped and reported in `rejected` without
+        aborting the rest of the batch. The response includes the caller's own
+        just-written changes, and replaying the same batch is idempotent.
+        Requests from cursor `0` also include the static built-in exercise
+        library in `builtinExercises` so a fresh device gets the full library.
+        Restoring a soft-deleted workout through an upsert re-emits its sets.
+      operationId: sync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRequest'
+      responses:
+        '200':
+          description: Batch applied and deltas returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     cookieAuth:
@@ -1399,3 +1448,140 @@ components:
           type: integer
           minimum: 0
           description: Number of finished workouts on that day.
+    SyncRequest:
+      type: object
+      properties:
+        cursor:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          default: 0
+          description: Last seen change log sequence number.
+        changes:
+          type: array
+          maxItems: 1000
+          default: []
+          items:
+            $ref: '#/components/schemas/SyncChange'
+    SyncChange:
+      type: object
+      required: [entity, id, op]
+      properties:
+        entity:
+          type: string
+          enum: [exercise, split, workout, set]
+        id:
+          type: string
+          format: uuid
+          description: Client-generated UUID used as the row primary key.
+        op:
+          type: string
+          enum: [upsert, delete]
+        data:
+          type: [object, 'null']
+          description: |
+            Upsert payload; omitted or null for deletes.
+            exercise: `{ name, trackingType }` (trackingType is required on
+            create and immutable afterwards).
+            split: `{ name, days, isActive, createdAt? }`.
+            workout: `{ performedAt, finishedAt, durationMinutes, notes }`.
+            set: `{ workoutId, exerciseId, position, reps, durationSeconds,
+            weightKg }`.
+    SyncPullChange:
+      type: object
+      required: [seq, entity, id, op, data]
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        entity:
+          type: string
+          enum: [exercise, split, workout, set]
+        id:
+          type: string
+          format: uuid
+        op:
+          type: string
+          enum: [upsert, delete]
+        data:
+          type: [object, 'null']
+          description: |
+            Current row state when `op` is `upsert`, otherwise null. Exercise
+            entries are always emitted as `op: upsert` with `{ name,
+            trackingType, isCustom, archivedAt }`, where a non-null
+            `archivedAt` means archived. Split upsert data adds `createdAt` and
+            `updatedAt`; workout upsert data adds `updatedAt`; set upsert data
+            has the request upsert shape. Rows that no longer exist are emitted
+            as `op: delete` with null data.
+    SyncRejection:
+      type: object
+      required: [entity, id, code, message]
+      properties:
+        entity:
+          type: string
+          enum: [exercise, split, workout, set]
+        id:
+          type: string
+        code:
+          type: string
+          description: |
+            Stable rejection code: `invalid_payload`, `forbidden`,
+            `parent_deleted`, `unknown_exercise`, `duplicate_name`,
+            `tracking_type_mismatch`, `archived`, or `invalid_reference`.
+        message:
+          type: string
+    SyncAccepted:
+      type: object
+      required: [entity, id]
+      properties:
+        entity:
+          type: string
+          enum: [exercise, split, workout, set]
+        id:
+          type: string
+    SyncBuiltinExercise:
+      type: object
+      required: [id, name, trackingType]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        trackingType:
+          $ref: '#/components/schemas/TrackingType'
+    SyncResponse:
+      type: object
+      required: [cursor, changes, rejected, accepted, hasMore]
+      properties:
+        cursor:
+          type: integer
+          minimum: 0
+          description: |
+            Highest `seq` included in `changes`, or the request cursor when
+            `changes` is empty.
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncPullChange'
+        rejected:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncRejection'
+        accepted:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncAccepted'
+          description: |
+            Every submitted change that was applied or treated as a harmless
+            no-op (for example deleting an already-deleted row).
+        hasMore:
+          type: boolean
+          description: True when more changes remain after `cursor`.
+        builtinExercises:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncBuiltinExercise'
+          description: |
+            Static built-in exercises, included only when the request cursor
+            is `0`.
