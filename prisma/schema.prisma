@@ -16,6 +16,7 @@ model exercises {
   tracking_type tracking_type
   archived_at   DateTime?     @db.Timestamptz(6)
   created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
   users         users?        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   sets          sets[]
 }
@@ -47,10 +48,12 @@ model sets {
   duration_seconds Int?
   weight_kg        Decimal?  @db.Decimal(5, 2)
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime? @db.Timestamptz(6)
   exercises        exercises @relation(fields: [exercise_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   workouts         workouts  @relation(fields: [workout_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([workout_id, position])
+  @@index([workout_id, position], map: "sets_workout_position_idx")
   @@index([exercise_id, workout_id], map: "sets_exercise_idx")
 }
 
@@ -64,20 +67,22 @@ model users {
   exercises      exercises[]
   refresh_tokens refresh_tokens[]
   splits         splits[]
+  sync_changes   sync_changes[]
   workouts       workouts[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model splits {
-  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id    String   @db.Uuid
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
   name       String
-  days       Json     @db.JsonB
-  is_active  Boolean  @default(false)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @updatedAt @db.Timestamptz(6)
-  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  days       Json      @db.JsonB
+  is_active  Boolean   @default(false)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @updatedAt @db.Timestamptz(6)
+  deleted_at DateTime? @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([user_id], map: "splits_user_idx")
 }
@@ -89,10 +94,24 @@ model workouts {
   finished_at      DateTime? @db.Timestamptz(6)
   duration_minutes Int       @default(0)
   notes            String?
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at       DateTime? @db.Timestamptz(6)
   sets             sets[]
   users            users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([user_id, performed_at(sort: Desc)], map: "workouts_user_date_idx")
+}
+
+model sync_changes {
+  seq        BigInt   @id @default(autoincrement())
+  user_id    String?  @db.Uuid
+  entity     String
+  entity_id  String   @db.Uuid
+  op         String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users?   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, seq], map: "sync_changes_user_seq_idx")
 }
 
 enum tracking_type {
