@@ -1,12 +1,5 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import {
-  ExercisesRepository,
-  type ExerciseRecord,
-} from './exercises.repository.js';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { ExercisesRepository } from './exercises.repository.js';
 import type {
   CreateExerciseRequest,
   ListExercisesQuery,
@@ -29,39 +22,29 @@ export class ExercisesService {
     return { data };
   }
 
-  create(userId: string, input: CreateExerciseRequest): Promise<Exercise> {
-    return this.exercises.create(userId, input);
+  add(userId: string, input: CreateExerciseRequest): Promise<Exercise> {
+    return this.exercises.addFromLibrary(userId, input.libraryExerciseId);
   }
 
-  async rename(
+  async update(
     userId: string,
     id: string,
     input: UpdateExerciseRequest,
   ): Promise<Exercise> {
-    const exercise = await this.findOwned(userId, id);
-    if (exercise.userId === null) {
-      throw new BadRequestException('Built-in exercises cannot be renamed');
-    }
-    return this.exercises.rename(id, userId, input.name);
-  }
-
-  async archive(userId: string, id: string): Promise<void> {
-    const exercise = await this.findOwned(userId, id);
-    if (exercise.userId === null) {
-      throw new BadRequestException('Built-in exercises cannot be archived');
-    }
-    await this.exercises.archive(id, userId);
-  }
-
-  private async findOwned(userId: string, id: string): Promise<ExerciseRecord> {
-    const exercise = await this.exercises.findById(id);
-    if (
-      !exercise ||
-      exercise.archivedAt ||
-      (exercise.userId !== null && exercise.userId !== userId)
-    ) {
+    const exercise = await this.exercises.updateTrackingType(
+      id,
+      userId,
+      input.trackingType,
+    );
+    if (!exercise) {
       throw new NotFoundException('Exercise not found');
     }
     return exercise;
+  }
+
+  async archive(userId: string, id: string): Promise<void> {
+    if (!(await this.exercises.archive(id, userId))) {
+      throw new NotFoundException('Exercise not found');
+    }
   }
 }

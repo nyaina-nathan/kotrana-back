@@ -8,7 +8,7 @@ import type { WorkoutSet } from './workouts.types.js';
 
 export interface ExerciseForSet {
   id: string;
-  userId: string | null;
+  userId: string;
   trackingType: TrackingType;
   archivedAt: Date | null;
 }

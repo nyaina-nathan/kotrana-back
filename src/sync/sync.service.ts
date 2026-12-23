@@ -9,7 +9,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { SplitDays } from '../split/split.types.js';
 import {
   syncBodyWeightDataSchema,
-  syncExerciseDataSchema,
   syncSetDataSchema,
   syncSplitDataSchema,
   syncWorkoutDataSchema,
@@ -23,7 +22,6 @@ import type {
   ExercisePullData,
   SetPullData,
   SplitPullData,
-  SyncBuiltinExercise,
   SyncChangeInput,
   SyncEntity,
   SyncPullChange,
@@ -90,9 +88,6 @@ export class SyncService {
     const cursor =
       changes.length > 0 ? changes[changes.length - 1].seq : request.cursor;
 
-    const builtinExercises =
-      request.cursor === 0 ? await this.listBuiltinExercises() : undefined;
-
     const rejectedIndexes = new Set(rejected.map(({ index }) => index));
     const accepted = request.changes
       .filter((_, index) => !rejectedIndexes.has(index))
@@ -106,21 +101,7 @@ export class SyncService {
         .map(({ rejection }) => rejection),
       accepted,
       hasMore,
-      ...(builtinExercises ? { builtinExercises } : {}),
     };
-  }
-
-  private async listBuiltinExercises(): Promise<SyncBuiltinExercise[]> {
-    const rows = await this.prisma.exercises.findMany({
-      where: { user_id: null },
-      select: { id: true, name: true, tracking_type: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      trackingType: row.tracking_type,
-    }));
   }
 
   private parse<T>(schema: z.ZodType<T>, data: unknown): Parsed<T> {
@@ -151,7 +132,11 @@ export class SyncService {
 
     switch (change.entity) {
       case 'exercise':
-        return this.applyExercise(tx, userId, change);
+        return reject(
+          change,
+          'forbidden',
+          'Exercises are managed through the exercises API',
+        );
       case 'split':
         return this.applySplit(tx, userId, change);
       case 'workout':
@@ -161,136 +146,6 @@ export class SyncService {
       case 'bodyWeight':
         return this.applyBodyWeight(tx, userId, change);
     }
-  }
-
-  private async applyExercise(
-    tx: Prisma.TransactionClient,
-    userId: string,
-    change: SyncChangeInput,
-  ): Promise<SyncRejection | null> {
-    const existing = await tx.exercises.findUnique({
-      where: { id: change.id },
-      select: {
-        id: true,
-        user_id: true,
-        name: true,
-        tracking_type: true,
-        archived_at: true,
-      },
-    });
-    if (existing) {
-      if (existing.user_id === null) {
-        return reject(
-          change,
-          'forbidden',
-          'Built-in exercises cannot be synced',
-        );
-      }
-      if (existing.user_id !== userId) {
-        return reject(change, 'forbidden', 'Exercise belongs to another user');
-      }
-    }
-
-    if (change.op === 'delete') {
-      if (!existing || existing.archived_at) {
-        return null;
-      }
-      const now = new Date();
-      await tx.exercises.update({
-        where: { id: change.id },
-        data: { archived_at: now, updated_at: now },
-      });
-      await this.syncChanges.append(tx, {
-        userId,
-        entity: 'exercise',
-        entityId: change.id,
-        op: 'delete',
-      });
-      return null;
-    }
-
-    const parsed = this.parse(syncExerciseDataSchema, change.data);
-    if (!parsed.ok) {
-      return reject(change, 'invalid_payload', parsed.message);
-    }
-    const { name, trackingType } = parsed.value;
-
-    if (existing) {
-      if (
-        trackingType !== undefined &&
-        trackingType !== existing.tracking_type
-      ) {
-        return reject(
-          change,
-          'invalid_payload',
-          'trackingType cannot be changed',
-        );
-      }
-      // Archived exercises stay archived so replaying an older create batch
-      // cannot resurrect an exercise that was archived later.
-      if (existing.archived_at) {
-        return reject(change, 'archived', 'Exercise is archived');
-      }
-      if (name === existing.name) {
-        return null;
-      }
-      const duplicate = await tx.exercises.findFirst({
-        where: {
-          user_id: userId,
-          id: { not: change.id },
-          name: { equals: name, mode: 'insensitive' },
-        },
-        select: { id: true },
-      });
-      if (duplicate) {
-        return reject(change, 'duplicate_name', 'Exercise name already exists');
-      }
-      await tx.exercises.update({
-        where: { id: change.id },
-        data: { name, updated_at: new Date() },
-      });
-      await this.syncChanges.append(tx, {
-        userId,
-        entity: 'exercise',
-        entityId: change.id,
-        op: 'upsert',
-      });
-      return null;
-    }
-
-    if (trackingType === undefined) {
-      return reject(
-        change,
-        'invalid_payload',
-        'trackingType is required when creating an exercise',
-      );
-    }
-    const duplicate = await tx.exercises.findFirst({
-      where: {
-        user_id: userId,
-        name: { equals: name, mode: 'insensitive' },
-      },
-      select: { id: true },
-    });
-    if (duplicate) {
-      return reject(change, 'duplicate_name', 'Exercise name already exists');
-    }
-    await tx.exercises.create({
-      data: {
-        id: change.id,
-        user_id: userId,
-        name,
-        tracking_type: trackingType,
-        updated_at: new Date(),
-      },
-    });
-    await this.syncChanges.append(tx, {
-      userId,
-      entity: 'exercise',
-      entityId: change.id,
-      op: 'upsert',
-    });
-    return null;
   }
 
   private async applySplit(
@@ -560,10 +415,7 @@ export class SyncService {
       where: { id: data.exerciseId },
       select: { user_id: true, tracking_type: true, archived_at: true },
     });
-    if (
-      !exercise ||
-      (exercise.user_id !== null && exercise.user_id !== userId)
-    ) {
+    if (!exercise || exercise.user_id !== userId) {
       return reject(change, 'unknown_exercise', 'Exercise not found');
     }
     if (exercise.archived_at && !existing) {

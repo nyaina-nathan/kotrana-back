@@ -91,12 +91,6 @@ export interface SyncPullChange {
   data: SyncPullData | null;
 }
 
-export interface SyncBuiltinExercise {
-  id: string;
-  name: string;
-  trackingType: TrackingType;
-}
-
 export interface SyncResponse {
   cursor: number;
   changes: SyncPullChange[];
@@ -104,9 +98,4 @@ export interface SyncResponse {
   /** Every submitted change that was applied (or was a harmless no-op). */
   accepted: SyncAccepted[];
   hasMore: boolean;
-  /**
-   * Built-in exercises are seeded outside the change log. They are included
-   * when a client starts from cursor 0 so a fresh device receives the library.
-   */
-  builtinExercises?: SyncBuiltinExercise[];
 }

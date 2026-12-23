@@ -1,11 +1,11 @@
 # kotrana-back
 
-Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and PostgreSQL. It provides cookie-based authentication, built-in and custom exercises, workouts with sets, and progress tracking.
+Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and PostgreSQL. It provides cookie-based authentication, a searchable exercise library seeded from free-exercise-db, user-selected exercises, workouts with sets, and progress tracking.
 
 ## Features
 
 - JWT authentication with HttpOnly `access_token` and `refresh_token` cookies, refresh-token rotation and revocation
-- Built-in exercise catalog seeded with the schema, plus per-user custom exercises
+- Exercise library seeded from free-exercise-db, with per-user selected exercises linked back to the library
 - Workouts with ordered sets, completion summaries, and pagination
 - Last-performance lookup and progress history per exercise
 - Daily activity counts with zero-filled gaps
@@ -46,7 +46,13 @@ for file in docs/db/V*.sql; do
 done
 ```
 
-This creates the tables and seeds the built-in exercises. Alternatively, the local Docker setup applies these files automatically on first boot.
+Alternatively, the local Docker setup applies these files automatically on first boot.
+
+Then seed the exercise library (safe to re-run; it upserts by dataset id):
+
+```bash
+npm run seed:library
+```
 
 ### Run the API
 
@@ -82,6 +88,7 @@ All routes are prefixed with `/api`. The full contract lives in [`docs/api/opena
 | Resource | Endpoints |
 | --- | --- |
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+| Library | `GET /library/exercises`, `GET /library/exercises/{id}` |
 | Exercises | `GET /exercises`, `POST /exercises`, `PATCH /exercises/{id}`, `DELETE /exercises/{id}` |
 | Workouts | `POST /workouts`, `GET /workouts`, `GET /workouts/{id}`, `PATCH /workouts/{id}`, `DELETE /workouts/{id}`, `POST /workouts/{id}/finish` |
 | Sets | `POST /workouts/{id}/sets`, `PATCH /sets/{id}`, `DELETE /sets/{id}` |
@@ -99,6 +106,7 @@ Schema versions live in `docs/db/`:
 
 - `V1__table_init.sql` - `users`, `refresh_tokens`, `exercises`, `workouts`, `sets`, and seeded built-in exercises
 - `V2__auth_refresh_tokens.sql` - refresh-token families and rotation metadata
+- `V9__exercise_library.sql` - `library_exercises` and the user-to-library exercise link; clears development exercise, workout, set, split, body-weight and sync data from the old model
 
 Prisma models are in `prisma/schema.prisma`; the generated client is written to `src/prisma/generated` (gitignored) by `npm run prisma:generate`. Regenerate it after schema changes.
 

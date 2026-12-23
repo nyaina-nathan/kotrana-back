@@ -8,6 +8,7 @@ import { BodyWeightsModule } from './body-weights/body-weights.module.js';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { validateEnv } from './config/env.js';
 import { ExercisesModule } from './exercises/exercises.module.js';
+import { LibraryModule } from './library/library.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { SplitModule } from './split/split.module.js';
@@ -38,6 +39,7 @@ import { WorkoutsModule } from './workouts/workouts.module.js';
     }),
     PrismaModule,
     AuthModule,
+    LibraryModule,
     ExercisesModule,
     BodyWeightsModule,
     WorkoutsModule,

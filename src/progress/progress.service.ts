@@ -53,7 +53,7 @@ export class ProgressService {
     id: string,
   ): Promise<ExerciseRecord> {
     const exercise = await this.exercises.findById(id);
-    if (!exercise || (exercise.userId !== null && exercise.userId !== userId)) {
+    if (!exercise || exercise.userId !== userId) {
       throw new NotFoundException('Exercise not found');
     }
     return exercise;

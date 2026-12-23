@@ -2,7 +2,11 @@ export type TrackingType = 'reps' | 'duration';
 
 export interface Exercise {
   id: string;
+  libraryExerciseId: string;
   name: string;
   trackingType: TrackingType;
-  isCustom: boolean;
+  imageUrl: string | null;
+  primaryMuscles: string[];
+  equipment: string | null;
+  level: string | null;
 }

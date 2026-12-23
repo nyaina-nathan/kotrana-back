@@ -40,16 +40,16 @@ export class ExercisesController {
     @Body({ schema: createExerciseSchema }) body: CreateExerciseRequest,
     @CurrentUser() user: User,
   ): Promise<Exercise> {
-    return this.exercises.create(user.id, body);
+    return this.exercises.add(user.id, body);
   }
 
   @Patch(':id')
-  rename(
+  update(
     @Param('id', resourceIdPipe) id: string,
     @Body({ schema: updateExerciseSchema }) body: UpdateExerciseRequest,
     @CurrentUser() user: User,
   ): Promise<Exercise> {
-    return this.exercises.rename(user.id, id, body);
+    return this.exercises.update(user.id, id, body);
   }
 
   @Delete(':id')

@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-const exerciseName = z.string().trim().min(1);
-
 const trackingType = z.enum(['reps', 'duration']);
 
 export const listExercisesQuerySchema = z.object({
@@ -9,12 +7,11 @@ export const listExercisesQuerySchema = z.object({
 });
 
 export const createExerciseSchema = z.object({
-  name: exerciseName,
-  trackingType,
+  libraryExerciseId: z.string().trim().min(1).max(100),
 });
 
 export const updateExerciseSchema = z.object({
-  name: exerciseName,
+  trackingType,
 });
 
 export type ListExercisesQuery = z.infer<typeof listExercisesQuerySchema>;

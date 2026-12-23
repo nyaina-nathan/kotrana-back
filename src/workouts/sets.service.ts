@@ -70,11 +70,7 @@ export class SetsService {
     id: string,
   ): Promise<ExerciseForSet['trackingType']> {
     const exercise = await this.sets.findExercise(id);
-    if (
-      !exercise ||
-      exercise.archivedAt ||
-      (exercise.userId !== null && exercise.userId !== userId)
-    ) {
+    if (!exercise || exercise.archivedAt || exercise.userId !== userId) {
       throw new NotFoundException('Exercise not found');
     }
     return exercise.trackingType;

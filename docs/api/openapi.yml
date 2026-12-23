@@ -179,17 +179,82 @@ paths:
                 createdAt: '2026-12-21T08:00:00Z'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /library/exercises:
+    get:
+      tags: [Library]
+      summary: Browse the exercise library
+      description: Searches the seeded free-exercise-db catalog on the server.
+      operationId: listLibraryExercises
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: muscle
+          in: query
+          required: false
+          description: Exact primary muscle value.
+          schema:
+            type: string
+        - name: equipment
+          in: query
+          required: false
+          description: Comma-separated equipment values; results match any of them.
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Matching library exercises, 24 per page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryExercisePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /library/exercises/{id}:
+    get:
+      tags: [Library]
+      summary: Read a library exercise
+      operationId: getLibraryExercise
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Dataset exercise id, for example `3_4_Sit-Up`.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Library exercise with numbered instructions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryExerciseDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /exercises:
     get:
       tags: [Exercises]
-      summary: List exercises
-      description: Lists built-in exercises and the current user's custom exercises.
+      summary: List selected exercises
+      description: Lists only the exercises the current user added from the library.
       operationId: listExercises
       parameters:
         - $ref: '#/components/parameters/Search'
       responses:
         '200':
-          description: Matching exercises.
+          description: The user's selected exercises.
           content:
             application/json:
               schema:
@@ -197,18 +262,19 @@ paths:
               example:
                 data:
                   - id: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
-                    name: Push-up
+                    libraryExerciseId: Push-Up
+                    name: Push-Up
                     trackingType: reps
-                    isCustom: false
-                  - id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
-                    name: Pike push-up
-                    trackingType: reps
-                    isCustom: true
+                    imageUrl: https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Push-Up/0.jpg
+                    primaryMuscles: [chest]
+                    equipment: body only
+                    level: beginner
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
       tags: [Exercises]
-      summary: Create a custom exercise
+      summary: Add a library exercise
+      description: Creates a user exercise linked to the library item, defaulting to reps. Re-adding an archived exercise revives the same row.
       operationId: createExercise
       requestBody:
         required: true
@@ -217,31 +283,26 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateExerciseRequest'
             example:
-              name: Pike push-up
-              trackingType: reps
+              libraryExerciseId: 3_4_Sit-Up
       responses:
         '201':
-          description: Custom exercise created.
+          description: Exercise added.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Exercise'
-              example:
-                id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
-                name: Pike push-up
-                trackingType: reps
-                isCustom: true
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
   /exercises/{id}:
     patch:
       tags: [Exercises]
-      summary: Rename a custom exercise
-      description: Built-in exercises cannot be renamed.
+      summary: Change how an exercise is tracked
       operationId: updateExercise
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -252,42 +313,30 @@ paths:
             schema:
               $ref: '#/components/schemas/UpdateExerciseRequest'
             example:
-              name: Elevated pike push-up
+              trackingType: duration
       responses:
         '200':
-          description: Exercise renamed.
+          description: Tracking type updated.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Exercise'
-              example:
-                id: 9c4f7d2a-1e3b-4a6c-8f5d-0b7e9c2a4d02
-                name: Elevated pike push-up
-                trackingType: reps
-                isCustom: true
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
     delete:
       tags: [Exercises]
-      summary: Archive a custom exercise
-      description: |
-        Archives the exercise (a soft-delete tombstone propagated through
-        `/sync`). Built-in exercises cannot be archived, and exercises owned by
-        another user are reported as `404`.
+      summary: Remove a selected exercise
+      description: Archives the user's exercise. Other users' rows are reported as 404.
       operationId: archiveExercise
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '204':
           description: Exercise archived.
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1183,20 +1232,84 @@ components:
         createdAt:
           type: string
           format: date-time
+    LibraryExerciseSummary:
+      type: object
+      required: [id, name, imageUrl, primaryMuscles, secondaryMuscles, equipment, level, category]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        imageUrl:
+          type: [string, 'null']
+        primaryMuscles:
+          type: array
+          items:
+            type: string
+        secondaryMuscles:
+          type: array
+          items:
+            type: string
+        equipment:
+          type: [string, 'null']
+        level:
+          type: [string, 'null']
+        category:
+          type: [string, 'null']
+    LibraryExerciseDetail:
+      allOf:
+        - $ref: '#/components/schemas/LibraryExerciseSummary'
+        - type: object
+          required: [force, mechanic, instructions]
+          properties:
+            force:
+              type: [string, 'null']
+            mechanic:
+              type: [string, 'null']
+            instructions:
+              type: array
+              items:
+                type: string
+    LibraryExercisePage:
+      type: object
+      required: [data, page, limit, total, totalPages]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/LibraryExerciseSummary'
+        page:
+          type: integer
+        limit:
+          type: integer
+          enum: [24]
+        total:
+          type: integer
+        totalPages:
+          type: integer
     Exercise:
       type: object
-      required: [id, name, trackingType, isCustom]
+      required: [id, libraryExerciseId, name, trackingType, imageUrl, primaryMuscles, equipment, level]
       properties:
         id:
           type: string
           format: uuid
+        libraryExerciseId:
+          type: string
         name:
           type: string
         trackingType:
           $ref: '#/components/schemas/TrackingType'
-        isCustom:
-          type: boolean
-          description: True for exercises created by the user; false for built-in exercises.
+        imageUrl:
+          type: [string, 'null']
+        primaryMuscles:
+          type: array
+          items:
+            type: string
+        equipment:
+          type: [string, 'null']
+        level:
+          type: [string, 'null']
     ExerciseList:
       type: object
       required: [data]
@@ -1207,20 +1320,17 @@ components:
             $ref: '#/components/schemas/Exercise'
     CreateExerciseRequest:
       type: object
-      required: [name, trackingType]
+      required: [libraryExerciseId]
       properties:
-        name:
+        libraryExerciseId:
           type: string
           minLength: 1
-        trackingType:
-          $ref: '#/components/schemas/TrackingType'
     UpdateExerciseRequest:
       type: object
-      required: [name]
+      required: [trackingType]
       properties:
-        name:
-          type: string
-          minLength: 1
+        trackingType:
+          $ref: '#/components/schemas/TrackingType'
     Workout:
       type: object
       required: [id, performedAt, finishedAt, durationMinutes, notes]

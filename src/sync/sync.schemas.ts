@@ -17,11 +17,6 @@ export const syncRequestSchema = z.object({
   changes: z.array(syncChangeSchema).max(1000).default([]),
 });
 
-export const syncExerciseDataSchema = z.object({
-  name: z.string().trim().min(1),
-  trackingType: z.enum(['reps', 'duration']).optional(),
-});
-
 export const syncSplitDataSchema = z.object({
   name: z.string().trim().min(1).max(60),
   days: splitDaysSchema,
@@ -54,7 +49,6 @@ export const syncBodyWeightDataSchema = z.object({
   createdAt: dateTime.optional(),
 });
 
-export type SyncExerciseData = z.infer<typeof syncExerciseDataSchema>;
 export type SyncSplitData = z.infer<typeof syncSplitDataSchema>;
 export type SyncWorkoutData = z.infer<typeof syncWorkoutDataSchema>;
 export type SyncSetData = z.infer<typeof syncSetDataSchema>;
