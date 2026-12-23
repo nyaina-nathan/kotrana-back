@@ -7,18 +7,37 @@ datasource db {
   provider = "postgresql"
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model library_exercises {
+  id                String       @id
+  name              String
+  force             String?
+  level             String?
+  mechanic          String?
+  equipment         String?
+  primary_muscles   String[]     @default([])
+  secondary_muscles String[]     @default([])
+  instructions      String[]     @default([])
+  category          String?
+  images            String[]     @default([])
+  exercises         exercises[]
+}
+
+/// User-selected exercises. Every row links to one library exercise.
 model exercises {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id       String?       @db.Uuid
-  name          String
-  tracking_type tracking_type
-  archived_at   DateTime?     @db.Timestamptz(6)
-  created_at    DateTime      @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
-  users         users?        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  sets          sets[]
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String             @db.Uuid
+  library_exercise_id String
+  name                String
+  tracking_type       tracking_type      @default(reps)
+  archived_at         DateTime?          @db.Timestamptz(6)
+  created_at          DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime           @default(now()) @db.Timestamptz(6)
+  library_exercises   library_exercises  @relation(fields: [library_exercise_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  users               users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sets                sets[]
+
+  @@unique([user_id, library_exercise_id], map: "exercises_user_library_key")
+  @@index([library_exercise_id], map: "exercises_library_idx")
 }
 
 model refresh_tokens {
