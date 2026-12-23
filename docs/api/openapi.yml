@@ -693,6 +693,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /splits/active:
     get:
       tags: [Splits]
@@ -709,6 +711,7 @@ paths:
                   - type: 'null'
               example:
                 id: 9b2f1c4d-5e6a-4b7c-8d9e-0f1a2b3c4d5e
+                name: Push Pull Legs
                 days:
                   monday: push
                   tuesday: pull
@@ -727,8 +730,9 @@ paths:
       tags: [Splits]
       summary: Update or activate a split
       description: |
-        Updates the split's days, its active state, or both. Activating a
-        split deactivates the user's previously active split.
+        Updates the split's name, its days, its active state, or any
+        combination. Activating a split deactivates the user's previously
+        active split.
       operationId: updateSplit
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -749,6 +753,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -942,11 +948,16 @@ components:
       example: push
     Split:
       type: object
-      required: [id, days, isActive, createdAt, updatedAt]
+      required: [id, name, days, isActive, createdAt, updatedAt]
       properties:
         id:
           type: string
           format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Push Pull Legs
         days:
           $ref: '#/components/schemas/SplitDays'
         isActive:
@@ -967,8 +978,13 @@ components:
             $ref: '#/components/schemas/Split'
     CreateSplitRequest:
       type: object
-      required: [days]
+      required: [name, days]
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Push Pull Legs
         days:
           $ref: '#/components/schemas/SplitDays'
         isActive:
@@ -978,6 +994,11 @@ components:
       type: object
       minProperties: 1
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Push Pull Legs
         days:
           $ref: '#/components/schemas/SplitDays'
         isActive:

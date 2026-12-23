@@ -40,7 +40,9 @@ describe('Splits (e2e)', () => {
     const server = context.app.getHttpServer();
     const list = await request(server).get('/api/splits');
     const active = await request(server).get('/api/splits/active');
-    const create = await request(server).post('/api/splits').send({ days });
+    const create = await request(server)
+      .post('/api/splits')
+      .send({ name: 'Full body', days });
     expect(list.status).toBe(401);
     expect(active.status).toBe(401);
     expect(create.status).toBe(401);
@@ -60,9 +62,15 @@ describe('Splits (e2e)', () => {
   it('creates inactive splits by default and updates days', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
 
-    const created = await user.post('/api/splits').send({ days });
+    const created = await user
+      .post('/api/splits')
+      .send({ name: 'Push Pull Legs', days });
     expect(created.status).toBe(201);
-    expect(created.body).toMatchObject({ days, isActive: false });
+    expect(created.body).toMatchObject({
+      name: 'Push Pull Legs',
+      days,
+      isActive: false,
+    });
     expect(created.body.id).toEqual(expect.any(String));
 
     const active = await user.get('/api/splits/active');
@@ -79,6 +87,7 @@ describe('Splits (e2e)', () => {
     expect(list.body.data).toHaveLength(1);
     expect(list.body.data[0]).toMatchObject({
       id: created.body.id,
+      name: 'Push Pull Legs',
       days: updatedDays,
     });
   });
@@ -88,11 +97,13 @@ describe('Splits (e2e)', () => {
 
     const first = await user
       .post('/api/splits')
-      .send({ days, isActive: true });
+      .send({ name: 'First', days, isActive: true });
     expect(first.status).toBe(201);
     expect(first.body.isActive).toBe(true);
 
-    const second = await user.post('/api/splits').send({ days });
+    const second = await user
+      .post('/api/splits')
+      .send({ name: 'Second', days });
     expect(second.body.isActive).toBe(false);
 
     const activated = await user
@@ -112,7 +123,7 @@ describe('Splits (e2e)', () => {
 
     const third = await user
       .post('/api/splits')
-      .send({ days, isActive: true });
+      .send({ name: 'Third', days, isActive: true });
     expect(third.status).toBe(201);
     const activeAfterCreate = await user.get('/api/splits/active');
     expect(activeAfterCreate.body.id).toBe(third.body.id);
@@ -129,12 +140,28 @@ describe('Splits (e2e)', () => {
     const user = await signUpAndIn(context.app, nextEmail());
 
     const trimmed = await user.post('/api/splits').send({
+      name: '  Push Pull  ',
       days: { ...days, monday: '  push  ' },
     });
     expect(trimmed.status).toBe(201);
+    expect(trimmed.body.name).toBe('Push Pull');
     expect(trimmed.body.days.monday).toBe('push');
 
+    const missingName = await user.post('/api/splits').send({ days });
+    expect(missingName.status).toBe(400);
+
+    const blankName = await user
+      .post('/api/splits')
+      .send({ name: '   ', days });
+    expect(blankName.status).toBe(400);
+
+    const longName = await user
+      .post('/api/splits')
+      .send({ name: 'x'.repeat(61), days });
+    expect(longName.status).toBe(400);
+
     const missingDay = await user.post('/api/splits').send({
+      name: 'Missing day',
       days: {
         monday: 'push',
         tuesday: 'pull',
@@ -148,7 +175,7 @@ describe('Splits (e2e)', () => {
 
     const emptyDay = await user
       .post('/api/splits')
-      .send({ days: { ...days, sunday: '   ' } });
+      .send({ name: 'Empty day', days: { ...days, sunday: '   ' } });
     expect(emptyDay.status).toBe(400);
 
     const emptyPatch = await user
@@ -157,11 +184,49 @@ describe('Splits (e2e)', () => {
     expect(emptyPatch.status).toBe(400);
   });
 
+  it('rejects duplicate split names per user case-insensitively', async () => {
+    const user = await signUpAndIn(context.app, nextEmail());
+
+    const first = await user
+      .post('/api/splits')
+      .send({ name: 'Upper Lower', days });
+    expect(first.status).toBe(201);
+
+    const duplicate = await user
+      .post('/api/splits')
+      .send({ name: '  upper lower  ', days });
+    expect(duplicate.status).toBe(409);
+
+    const renamed = await user
+      .patch(`/api/splits/${first.body.id}`)
+      .send({ name: 'Push Pull Legs' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.name).toBe('Push Pull Legs');
+
+    const second = await user
+      .post('/api/splits')
+      .send({ name: 'Upper Lower', days });
+    expect(second.status).toBe(201);
+
+    const duplicateRename = await user
+      .patch(`/api/splits/${second.body.id}`)
+      .send({ name: 'PUSH PULL LEGS' });
+    expect(duplicateRename.status).toBe(409);
+
+    const other = await signUpAndIn(context.app, nextEmail());
+    const otherSameName = await other
+      .post('/api/splits')
+      .send({ name: 'Upper Lower', days });
+    expect(otherSameName.status).toBe(201);
+  });
+
   it('deletes own splits and hides other users splits', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
 
-    const own = await user.post('/api/splits').send({ days });
-    const foreign = await otherAgent.post('/api/splits').send({ days });
+    const own = await user.post('/api/splits').send({ name: 'Own', days });
+    const foreign = await otherAgent
+      .post('/api/splits')
+      .send({ name: 'Foreign', days });
 
     const patchForeign = await user
       .patch(`/api/splits/${foreign.body.id}`)

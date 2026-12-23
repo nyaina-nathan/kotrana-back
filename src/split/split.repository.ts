@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import type { Prisma } from '../prisma/generated/client.js';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { Prisma } from '../prisma/generated/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Split, SplitDays } from './split.types.js';
 
 const splitSelect = {
   id: true,
+  name: true,
   days: true,
   is_active: true,
   created_at: true,
@@ -14,11 +15,13 @@ const splitSelect = {
 type SplitRow = Prisma.splitsGetPayload<{ select: typeof splitSelect }>;
 
 export interface SplitInput {
+  name: string;
   days: SplitDays;
   isActive?: boolean;
 }
 
 export interface SplitUpdate {
+  name?: string;
   days?: SplitDays;
   isActive?: boolean;
 }
@@ -30,6 +33,7 @@ export interface SplitRecord extends Split {
 function toSplit(row: SplitRow): Split {
   return {
     id: row.id,
+    name: row.name,
     days: row.days as unknown as SplitDays,
     isActive: row.is_active,
     createdAt: row.created_at,
@@ -71,47 +75,67 @@ export class SplitRepository {
   }
 
   async create(userId: string, input: SplitInput): Promise<Split> {
-    return this.prisma.$transaction(async (tx) => {
-      if (input.isActive) {
-        await tx.splits.updateMany({
-          where: { user_id: userId, is_active: true },
-          data: { is_active: false },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        if (input.isActive) {
+          await tx.splits.updateMany({
+            where: { user_id: userId, is_active: true },
+            data: { is_active: false },
+          });
+        }
+        const row = await tx.splits.create({
+          data: {
+            user_id: userId,
+            name: input.name,
+            days: input.days as unknown as Prisma.InputJsonValue,
+            is_active: input.isActive ?? false,
+          },
+          select: splitSelect,
         });
-      }
-      const row = await tx.splits.create({
-        data: {
-          user_id: userId,
-          days: input.days as unknown as Prisma.InputJsonValue,
-          is_active: input.isActive ?? false,
-        },
-        select: splitSelect,
+        return toSplit(row);
       });
-      return toSplit(row);
-    });
+    } catch (error) {
+      this.rethrowDuplicateName(error);
+    }
   }
 
   async update(id: string, userId: string, input: SplitUpdate): Promise<Split> {
-    return this.prisma.$transaction(async (tx) => {
-      if (input.isActive) {
-        await tx.splits.updateMany({
-          where: { user_id: userId, is_active: true, id: { not: id } },
-          data: { is_active: false },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        if (input.isActive) {
+          await tx.splits.updateMany({
+            where: { user_id: userId, is_active: true, id: { not: id } },
+            data: { is_active: false },
+          });
+        }
+        const row = await tx.splits.update({
+          where: { id },
+          data: {
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.days !== undefined
+              ? { days: input.days as unknown as Prisma.InputJsonValue }
+              : {}),
+            ...(input.isActive !== undefined
+              ? { is_active: input.isActive }
+              : {}),
+          },
+          select: splitSelect,
         });
-      }
-      const row = await tx.splits.update({
-        where: { id },
-        data: {
-          ...(input.days !== undefined
-            ? { days: input.days as unknown as Prisma.InputJsonValue }
-            : {}),
-          ...(input.isActive !== undefined
-            ? { is_active: input.isActive }
-            : {}),
-        },
-        select: splitSelect,
+        return toSplit(row);
       });
-      return toSplit(row);
-    });
+    } catch (error) {
+      this.rethrowDuplicateName(error);
+    }
+  }
+
+  private rethrowDuplicateName(error: unknown): never {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictException('Split name already exists');
+    }
+    throw error;
   }
 
   async remove(id: string): Promise<void> {

@@ -72,6 +72,7 @@ model users {
 model splits {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   user_id    String   @db.Uuid
+  name       String
   days       Json     @db.JsonB
   is_active  Boolean  @default(false)
   created_at DateTime @default(now()) @db.Timestamptz(6)

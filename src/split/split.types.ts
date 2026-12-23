@@ -14,6 +14,7 @@ export type SplitDays = Record<Weekday, string>;
 
 export interface Split {
   id: string;
+  name: string;
   days: SplitDays;
   isActive: boolean;
   createdAt: Date;
