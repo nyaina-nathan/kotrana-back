@@ -4,6 +4,7 @@ export interface Workout {
   id: string;
   performedAt: Date;
   finishedAt: Date | null;
+  durationMinutes: number;
   notes: string | null;
 }
 
@@ -44,5 +45,6 @@ export interface FinishExercise {
 export interface FinishResult {
   id: string;
   finishedAt: Date;
+  durationMinutes: number;
   exercises: FinishExercise[];
 }

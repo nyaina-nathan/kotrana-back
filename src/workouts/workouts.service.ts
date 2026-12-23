@@ -92,7 +92,12 @@ export class WorkoutsService {
       );
     }
 
-    const result = await this.workouts.finish(id, userId, finishedAt);
+    const result = await this.workouts.finish(
+      id,
+      userId,
+      finishedAt,
+      input?.durationMinutes,
+    );
     if (!result) {
       throw new NotFoundException('Workout not found');
     }

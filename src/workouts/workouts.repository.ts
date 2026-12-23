@@ -153,13 +153,16 @@ export class WorkoutsRepository {
     id: string,
     userId: string,
     requestedFinishedAt?: Date,
+    requestedDurationMinutes?: number,
   ): Promise<FinishResult | null> {
     return this.prisma.$transaction(async (tx) => {
       const workout = await tx.workouts.findFirst({
         where: { id, user_id: userId },
         select: {
           id: true,
+          performed_at: true,
           finished_at: true,
+          duration_minutes: true,
           sets: {
             orderBy: { position: 'asc' },
             select: {
@@ -177,10 +180,22 @@ export class WorkoutsRepository {
 
       const finishedAt =
         workout.finished_at ?? requestedFinishedAt ?? new Date();
+      let durationMinutes = workout.duration_minutes;
       if (workout.finished_at === null) {
+        durationMinutes =
+          requestedDurationMinutes ??
+          Math.max(
+            0,
+            Math.round(
+              (finishedAt.getTime() - workout.performed_at.getTime()) / 60000,
+            ),
+          );
         await tx.workouts.update({
           where: { id: workout.id },
-          data: { finished_at: finishedAt },
+          data: {
+            finished_at: finishedAt,
+            duration_minutes: durationMinutes,
+          },
         });
       }
 
@@ -242,7 +257,12 @@ export class WorkoutsRepository {
         });
       }
 
-      return { id: workout.id, finishedAt, exercises };
+      return {
+        id: workout.id,
+        finishedAt,
+        durationMinutes,
+        exercises,
+      };
     });
   }
 }

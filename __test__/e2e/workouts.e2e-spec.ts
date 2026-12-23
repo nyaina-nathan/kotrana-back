@@ -70,6 +70,7 @@ describe('Workouts and sets (e2e)', () => {
       id: expect.any(String),
       performedAt: expect.any(String),
       finishedAt: null,
+      durationMinutes: 0,
       notes: null,
     });
 
@@ -81,6 +82,7 @@ describe('Workouts and sets (e2e)', () => {
     expect(withData.body).toMatchObject({
       performedAt: '2026-12-21T17:00:00.000Z',
       finishedAt: null,
+      durationMinutes: 0,
       notes: 'Chest day',
     });
 
@@ -529,5 +531,84 @@ describe('Workouts and sets (e2e)', () => {
     expect(repeatWithOtherTime.body.finishedAt).toBe(
       '2026-02-03T11:15:00.000Z',
     );
+    expect(repeatWithOtherTime.body.durationMinutes).toBe(75);
+  });
+
+  it('stores explicit duration minutes, falls back to elapsed time, and rejects invalid values', async () => {
+    const durationAgent = await signUpAndIn(context.app, nextEmail());
+
+    const explicit = (
+      await durationAgent
+        .post('/api/workouts')
+        .send({ performedAt: '2026-03-01T10:00:00Z' })
+    ).body;
+    expect(explicit.durationMinutes).toBe(0);
+
+    await durationAgent
+      .post(`/api/workouts/${explicit.id}/sets`)
+      .send({ exerciseId: pushUpId, reps: 5 });
+
+    const invalidDurations = [-1, 1.5, '10'];
+    for (const durationMinutes of invalidDurations) {
+      const response = await durationAgent
+        .post(`/api/workouts/${explicit.id}/finish`)
+        .send({ durationMinutes });
+      expect(response.status).toBe(400);
+    }
+
+    const finished = await durationAgent
+      .post(`/api/workouts/${explicit.id}/finish`)
+      .send({
+        finishedAt: '2026-03-01T11:30:00Z',
+        durationMinutes: 42,
+      });
+    expect(finished.status).toBe(200);
+    expect(finished.body).toMatchObject({
+      id: explicit.id,
+      finishedAt: '2026-03-01T11:30:00.000Z',
+      durationMinutes: 42,
+    });
+
+    const detail = await durationAgent.get(`/api/workouts/${explicit.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.durationMinutes).toBe(42);
+
+    const list = await durationAgent.get('/api/workouts');
+    expect(list.status).toBe(200);
+    expect(list.body.data[0].durationMinutes).toBe(42);
+
+    const repeated = await durationAgent
+      .post(`/api/workouts/${explicit.id}/finish`)
+      .send({
+        finishedAt: '2026-03-01T13:00:00Z',
+        durationMinutes: 99,
+      });
+    expect(repeated.status).toBe(200);
+    expect(repeated.body).toMatchObject({
+      finishedAt: '2026-03-01T11:30:00.000Z',
+      durationMinutes: 42,
+    });
+
+    const fallback = (
+      await durationAgent
+        .post('/api/workouts')
+        .send({ performedAt: '2026-03-02T10:00:00Z' })
+    ).body;
+    const fallbackFinish = await durationAgent
+      .post(`/api/workouts/${fallback.id}/finish`)
+      .send({ finishedAt: '2026-03-02T10:45:20Z' });
+    expect(fallbackFinish.status).toBe(200);
+    expect(fallbackFinish.body.durationMinutes).toBe(45);
+
+    const becauseEmpty = (
+      await durationAgent
+        .post('/api/workouts')
+        .send({ performedAt: '2026-03-03T10:00:00Z' })
+    ).body;
+    const zeroFinish = await durationAgent
+      .post(`/api/workouts/${becauseEmpty.id}/finish`)
+      .send({ finishedAt: '2026-03-03T10:00:10Z' });
+    expect(zeroFinish.status).toBe(200);
+    expect(zeroFinish.body.durationMinutes).toBe(0);
   });
 });

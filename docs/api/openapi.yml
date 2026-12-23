@@ -429,8 +429,10 @@ paths:
         and `difference` are `null` the first time.
 
         Send an optional `finishedAt` to record when the workout ended;
-        it must not be before `performedAt`. Repeating the request keeps
-        the original `finishedAt`.
+        it must not be before `performedAt`. Send optional `durationMinutes`
+        to record active minutes trained, excluding pauses. When omitted the
+        server rounds `finishedAt - performedAt` to whole minutes. Repeating
+        the request keeps the original `finishedAt` and `durationMinutes`.
       operationId: finishWorkout
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -442,6 +444,7 @@ paths:
               $ref: '#/components/schemas/FinishWorkoutRequest'
             example:
               finishedAt: '2026-12-21T17:40:00Z'
+              durationMinutes: 38
       responses:
         '200':
           description: Workout finished with per-exercise totals.
@@ -452,6 +455,7 @@ paths:
               example:
                 id: 5d2c8b1f-3a4e-4f6b-9c7d-1e2f3a4b5c6d
                 finishedAt: '2026-12-21T17:40:00Z'
+                durationMinutes: 38
                 exercises:
                   - exerciseId: 2b7e1516-28ae-4b1f-9a3c-6d2f4e8a1c01
                     name: Push-up
@@ -1097,7 +1101,7 @@ components:
           minLength: 1
     Workout:
       type: object
-      required: [id, performedAt, finishedAt, notes]
+      required: [id, performedAt, finishedAt, durationMinutes, notes]
       properties:
         id:
           type: string
@@ -1108,6 +1112,10 @@ components:
         finishedAt:
           type: [string, 'null']
           format: date-time
+        durationMinutes:
+          type: integer
+          minimum: 0
+          description: Active whole minutes trained, excluding paused time.
         notes:
           type: [string, 'null']
     CreateWorkoutRequest:
@@ -1133,6 +1141,10 @@ components:
           type: string
           format: date-time
           description: When the workout ended; defaults to the current time.
+        durationMinutes:
+          type: integer
+          minimum: 0
+          description: Active whole minutes trained, excluding paused time.
     WorkoutListItem:
       allOf:
         - $ref: '#/components/schemas/Workout'
@@ -1242,7 +1254,7 @@ components:
         `durationSeconds`, matching the exercise's `trackingType`.
     FinishResult:
       type: object
-      required: [id, finishedAt, exercises]
+      required: [id, finishedAt, durationMinutes, exercises]
       properties:
         id:
           type: string
@@ -1250,6 +1262,10 @@ components:
         finishedAt:
           type: string
           format: date-time
+        durationMinutes:
+          type: integer
+          minimum: 0
+          description: Active whole minutes trained, excluding paused time.
         exercises:
           type: array
           items:

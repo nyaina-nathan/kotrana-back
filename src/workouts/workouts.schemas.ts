@@ -21,6 +21,7 @@ export const listWorkoutsQuerySchema = z.object({
 
 export const finishWorkoutSchema = z.object({
   finishedAt: dateTime.optional(),
+  durationMinutes: z.number().int().min(0).optional(),
 });
 
 export type CreateWorkoutRequest = z.infer<typeof createWorkoutSchema>;

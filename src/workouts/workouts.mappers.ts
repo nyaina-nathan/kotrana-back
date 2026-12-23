@@ -5,6 +5,7 @@ export const workoutSelect = {
   id: true,
   performed_at: true,
   finished_at: true,
+  duration_minutes: true,
   notes: true,
 } satisfies Prisma.workoutsSelect;
 
@@ -28,6 +29,7 @@ export function toWorkout(row: WorkoutRow): Workout {
     id: row.id,
     performedAt: row.performed_at,
     finishedAt: row.finished_at,
+    durationMinutes: row.duration_minutes,
     notes: row.notes,
   };
 }
