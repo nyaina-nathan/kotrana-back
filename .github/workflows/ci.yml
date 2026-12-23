@@ -35,7 +35,7 @@ jobs:
       ACCESS_TOKEN_TTL: 15m
       REFRESH_TOKEN_TTL: 30d
       REFRESH_TOKEN_ABSOLUTE_TTL: 90d
-      FRONTEND_URL: http://localhost:5173
+      FRONTEND_URLS: http://localhost:5173,http://localhost:8081
 
     steps:
       - uses: actions/checkout@v4

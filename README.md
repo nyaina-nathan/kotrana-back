@@ -10,7 +10,7 @@ Exercise tracker API built with [NestJS](https://nestjs.com/) 12, Prisma 7, and 
 - Last-performance lookup and progress history per exercise
 - Daily activity counts with zero-filled gaps
 - Request validation with Zod and consistent JSON error responses
-- CORS restricted to a single configured front-end origin with credentials enabled
+- CORS restricted to a configured allow list of front-end origins with credentials enabled
 - Docker Compose setups for local development and production
 
 ## Tech stack
@@ -76,8 +76,9 @@ The API listens on `http://localhost:3000` by default (override with `PORT`) and
 | `ACCESS_TOKEN_TTL` | no | `15m` | Access token lifetime |
 | `REFRESH_TOKEN_TTL` | no | `30d` | Refresh token lifetime |
 | `REFRESH_TOKEN_ABSOLUTE_TTL` | no | `90d` | Maximum refresh-token family lifetime |
-| `COOKIE_SECURE` | no | - | Set to `true` to mark auth cookies `Secure` (use in production over HTTPS) |
-| `FRONTEND_URL` | yes | - | Single allowed CORS origin (e.g. `http://localhost:5173`); trailing slash is stripped |
+| `COOKIE_SECURE` | no | - | Set to `true` to mark auth cookies `Secure` (use in production over HTTPS). Cookies are only set for cookie-based clients during the transition |
+| `FRONTEND_URLS` | yes | - | Comma-separated list of allowed CORS origins (e.g. `https://app.example.com,https://preview.example.com`); trailing slashes are stripped |
+| `FRONTEND_URL` | no | - | Deprecated single-origin alias, used only when `FRONTEND_URLS` is unset |
 
 Invalid or missing required variables fail at startup.
 
@@ -98,7 +99,7 @@ All routes are prefixed with `/api`. The full contract lives in [`docs/api/opena
 Authentication uses `Authorization: Bearer <accessToken>`. `POST /auth/login` returns the user fields plus `accessToken`, `refreshToken`, and `expiresIn` (flat, so cookie-era clients keep working); `POST /auth/refresh` and `POST /auth/logout` take `{ refreshToken }` in the body. During the transition, login and refresh also set HttpOnly `access_token`/`refresh_token` cookies and the API still accepts the access cookie when no Authorization header is sent, so cookie clients keep working. `POST /auth/register`, `/auth/login`, `/auth/refresh`, and `/auth/logout` are public; every other route requires a valid access token. Errors always return `{ statusCode, error, message }`, where `message` may be a list of validation messages.
 
 > [!NOTE]
-> CORS allows exactly one origin, configured via `FRONTEND_URL`. Credentials are enabled so browsers can send the auth cookies cross-origin.
+> CORS allows the origins listed in `FRONTEND_URLS`. Credentials are enabled while cookie clients are still supported.
 
 ## Database
 
@@ -154,7 +155,7 @@ docker compose --profile local up -d postgres
 docker compose --profile prod up -d --build
 ```
 
-The `local` profile starts PostgreSQL 16 with a `pgdata` volume and the API connected to it. The `prod` profile runs only the API image and reads its configuration from `.env.production`, which must define `DATABASE_URL` for the distant database along with `JWT_SECRET`, `FRONTEND_URL`, and `COOKIE_SECURE=true`.
+The `local` profile starts PostgreSQL 16 with a `pgdata` volume and the API connected to it. The `prod` profile runs only the API image and reads its configuration from `.env.production`, which must define `DATABASE_URL` for the distant database along with `JWT_SECRET`, `FRONTEND_URLS`, and `COOKIE_SECURE=true`.
 
 ## Project structure
 

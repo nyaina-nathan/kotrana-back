@@ -7,6 +7,14 @@ import { configureApp } from '../../src/app.config.js';
 import { AppModule } from '../../src/app.module.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 
+// Runs before AppModule is imported: ConfigModule validates the environment at
+// import time.
+const ALLOWED_ORIGINS = vi.hoisted(() => {
+  const origins = ['http://localhost:5173', 'https://app.example.com'];
+  process.env.FRONTEND_URLS = origins.join(',');
+  return origins;
+});
+
 function cookieValues(
   setCookie: string | string[] | undefined,
   name: string,
@@ -262,25 +270,27 @@ describe('Auth (e2e)', () => {
     expect(afterReuse.status).toBe(401);
   });
 
-  it('allows only the configured frontend origin with credentials', async () => {
-    const origin = process.env.FRONTEND_URL;
-    expect(origin).toBeTruthy();
+  it('allows only the configured frontend origins with credentials', async () => {
     const server = app.getHttpServer();
 
-    const allowed = await request(server)
-      .get('/api/auth/me')
-      .set('Origin', origin!);
-    expect(allowed.headers['access-control-allow-origin']).toBe(origin);
-    expect(allowed.headers['access-control-allow-credentials']).toBe('true');
+    for (const origin of ALLOWED_ORIGINS) {
+      const allowed = await request(server)
+        .get('/api/auth/me')
+        .set('Origin', origin);
+      expect(allowed.headers['access-control-allow-origin']).toBe(origin);
+      expect(allowed.headers['access-control-allow-credentials']).toBe('true');
 
-    const preflight = await request(server)
-      .options('/api/auth/login')
-      .set('Origin', origin!)
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', 'content-type');
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers['access-control-allow-origin']).toBe(origin);
-    expect(preflight.headers['access-control-allow-credentials']).toBe('true');
+      const preflight = await request(server)
+        .options('/api/auth/me')
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'GET')
+        .set('Access-Control-Request-Headers', 'authorization,content-type');
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+      expect(preflight.headers['access-control-allow-credentials']).toBe(
+        'true',
+      );
+    }
 
     const denied = await request(server)
       .get('/api/auth/me')
