@@ -1,6 +1,8 @@
 import request from 'supertest';
 import {
+  addLibraryExercise,
   createTestApp,
+  createTestLibraryExercise,
   signUpAndIn,
   uniquePrefix,
   type TestAgent,
@@ -14,23 +16,45 @@ describe('Progress (e2e)', () => {
   let agent: TestAgent;
   let otherAgent: TestAgent;
   let pushUpId: string;
-  let plankId: string;
+  let pushUpLibraryId: string;
+  let plankLibraryId: string;
   let sequence = 0;
   const prefix = uniquePrefix('progress-e2e');
+  const libraryPrefix = `${prefix}-library`;
   const nextEmail = () => `${prefix}-${++sequence}@example.com`;
+
+  async function exercisesFor(userAgent: TestAgent): Promise<{
+    pushUpId: string;
+    plankId: string;
+  }> {
+    const pushUp = await addLibraryExercise(userAgent, pushUpLibraryId);
+    const plank = await addLibraryExercise(userAgent, plankLibraryId);
+    const tracking = await userAgent
+      .patch(`/api/exercises/${plank.id}`)
+      .send({ trackingType: 'duration' });
+    if (tracking.status !== 200) {
+      throw new Error(`Setting tracking type failed with ${tracking.status}`);
+    }
+    return { pushUpId: pushUp.id, plankId: plank.id };
+  }
 
   beforeAll(async () => {
     context = await createTestApp();
     agent = await signUpAndIn(context.app, nextEmail());
     otherAgent = await signUpAndIn(context.app, nextEmail());
 
-    const exercises = await agent.get('/api/exercises');
-    pushUpId = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Push-up',
-    ).id;
-    plankId = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Plank',
-    ).id;
+    pushUpLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      'Push-up',
+    );
+    plankLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      'Plank',
+    );
+    ({ pushUpId } = await exercisesFor(agent));
+    await exercisesFor(otherAgent);
   });
 
   afterAll(async () => {
@@ -41,6 +65,9 @@ describe('Progress (e2e)', () => {
     });
     await context.prisma.users.deleteMany({
       where: { email: { startsWith: prefix } },
+    });
+    await context.prisma.library_exercises.deleteMany({
+      where: { id: { startsWith: libraryPrefix } },
     });
     await context.app.close();
   });
@@ -57,15 +84,20 @@ describe('Progress (e2e)', () => {
 
   it('returns an empty last result and progress when never performed', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
+    const userExercises = await exercisesFor(user);
 
-    const last = await user.get(`/api/exercises/${pushUpId}/last`);
+    const last = await user.get(
+      `/api/exercises/${userExercises.pushUpId}/last`,
+    );
     expect(last.status).toBe(200);
     expect(last.body).toEqual({ last: null });
 
-    const progress = await user.get(`/api/exercises/${pushUpId}/progress`);
+    const progress = await user.get(
+      `/api/exercises/${userExercises.pushUpId}/progress`,
+    );
     expect(progress.status).toBe(200);
     expect(progress.body).toEqual({
-      exerciseId: pushUpId,
+      exerciseId: userExercises.pushUpId,
       unit: 'reps',
       personalBest: { bestSet: 0, bestTotal: 0 },
       history: [],
@@ -74,6 +106,8 @@ describe('Progress (e2e)', () => {
 
   it('returns the most recent performance, optionally excluding a workout', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
+    const userExercises = await exercisesFor(user);
+    const { pushUpId: userPushUpId, plankId: userPlankId } = userExercises;
     const earlier = (
       await user
         .post('/api/workouts')
@@ -81,10 +115,10 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${earlier.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 10 });
+      .send({ exerciseId: userPushUpId, reps: 10 });
     await user
       .post(`/api/workouts/${earlier.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 8 });
+      .send({ exerciseId: userPushUpId, reps: 8 });
 
     const later = (
       await user
@@ -93,12 +127,12 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${later.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 5, weightKg: 12.5 });
+      .send({ exerciseId: userPushUpId, reps: 5, weightKg: 12.5 });
     await user
       .post(`/api/workouts/${later.id}/sets`)
-      .send({ exerciseId: plankId, durationSeconds: 30 });
+      .send({ exerciseId: userPlankId, durationSeconds: 30 });
 
-    const last = await user.get(`/api/exercises/${pushUpId}/last`);
+    const last = await user.get(`/api/exercises/${userPushUpId}/last`);
     expect(last.status).toBe(200);
     expect(last.body).toEqual({
       last: {
@@ -117,7 +151,7 @@ describe('Progress (e2e)', () => {
       },
     });
 
-    const plankLast = await user.get(`/api/exercises/${plankId}/last`);
+    const plankLast = await user.get(`/api/exercises/${userPlankId}/last`);
     expect(plankLast.body.last).toEqual({
       workoutId: later.id,
       performedAt: '2026-04-02T10:00:00.000Z',
@@ -134,7 +168,7 @@ describe('Progress (e2e)', () => {
     });
 
     const excluded = await user
-      .get(`/api/exercises/${pushUpId}/last`)
+      .get(`/api/exercises/${userPushUpId}/last`)
       .query({ excludeWorkoutId: later.id });
     expect(excluded.body.last).toMatchObject({
       workoutId: earlier.id,
@@ -153,21 +187,22 @@ describe('Progress (e2e)', () => {
       .post(`/api/workouts/${otherWorkout.id}/sets`)
       .send({ exerciseId: pushUpId, reps: 100 });
 
-    const stillOwn = await user.get(`/api/exercises/${pushUpId}/last`);
+    const stillOwn = await user.get(`/api/exercises/${userPushUpId}/last`);
     expect(stillOwn.body.last.workoutId).toBe(later.id);
 
     const malformedExclude = await user
-      .get(`/api/exercises/${pushUpId}/last`)
+      .get(`/api/exercises/${userPushUpId}/last`)
       .query({ excludeWorkoutId: 'not-a-uuid' });
     expect(malformedExclude.status).toBe(400);
   });
 
   it('hides other users’ custom exercises and unknown ids', async () => {
-    const secret = (
-      await otherAgent
-        .post('/api/exercises')
-        .send({ name: `Secret ${prefix}-${++sequence}`, trackingType: 'reps' })
-    ).body;
+    const secretLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      `Secret ${prefix}`,
+    );
+    const secret = await addLibraryExercise(otherAgent, secretLibraryId);
 
     expect((await agent.get(`/api/exercises/${secret.id}/last`)).status).toBe(
       404,
@@ -185,6 +220,7 @@ describe('Progress (e2e)', () => {
 
   it('counts only finished workouts and computes personal bests', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
+    const { pushUpId: userPushUpId } = await exercisesFor(user);
     const first = (
       await user
         .post('/api/workouts')
@@ -192,10 +228,10 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${first.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 10 });
+      .send({ exerciseId: userPushUpId, reps: 10 });
     await user
       .post(`/api/workouts/${first.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 8 });
+      .send({ exerciseId: userPushUpId, reps: 8 });
     await user.post(`/api/workouts/${first.id}/finish`);
 
     const second = (
@@ -205,11 +241,13 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${second.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 100 });
+      .send({ exerciseId: userPushUpId, reps: 100 });
 
-    const beforeFinish = await user.get(`/api/exercises/${pushUpId}/progress`);
+    const beforeFinish = await user.get(
+      `/api/exercises/${userPushUpId}/progress`,
+    );
     expect(beforeFinish.body).toEqual({
-      exerciseId: pushUpId,
+      exerciseId: userPushUpId,
       unit: 'reps',
       personalBest: { bestSet: 10, bestTotal: 18 },
       history: [
@@ -224,7 +262,9 @@ describe('Progress (e2e)', () => {
 
     await user.post(`/api/workouts/${second.id}/finish`);
 
-    const afterFinish = await user.get(`/api/exercises/${pushUpId}/progress`);
+    const afterFinish = await user.get(
+      `/api/exercises/${userPushUpId}/progress`,
+    );
     expect(
       afterFinish.body.history.map(
         (entry: { workoutId: string }) => entry.workoutId,
@@ -242,16 +282,17 @@ describe('Progress (e2e)', () => {
 
   it('reports duration exercises in seconds', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
+    const { plankId: userPlankId } = await exercisesFor(user);
     const workout = (await user.post('/api/workouts')).body;
     await user
       .post(`/api/workouts/${workout.id}/sets`)
-      .send({ exerciseId: plankId, durationSeconds: 30 });
+      .send({ exerciseId: userPlankId, durationSeconds: 30 });
     await user
       .post(`/api/workouts/${workout.id}/sets`)
-      .send({ exerciseId: plankId, durationSeconds: 45 });
+      .send({ exerciseId: userPlankId, durationSeconds: 45 });
     await user.post(`/api/workouts/${workout.id}/finish`);
 
-    const progress = await user.get(`/api/exercises/${plankId}/progress`);
+    const progress = await user.get(`/api/exercises/${userPlankId}/progress`);
     expect(progress.status).toBe(200);
     expect(progress.body).toMatchObject({
       unit: 'duration',
@@ -262,6 +303,7 @@ describe('Progress (e2e)', () => {
 
   it('filters progress by date range', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
+    const { pushUpId: userPushUpId } = await exercisesFor(user);
     const first = (
       await user
         .post('/api/workouts')
@@ -269,7 +311,7 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${first.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 10 });
+      .send({ exerciseId: userPushUpId, reps: 10 });
     await user.post(`/api/workouts/${first.id}/finish`);
 
     const second = (
@@ -279,11 +321,11 @@ describe('Progress (e2e)', () => {
     ).body;
     await user
       .post(`/api/workouts/${second.id}/sets`)
-      .send({ exerciseId: pushUpId, reps: 20 });
+      .send({ exerciseId: userPushUpId, reps: 20 });
     await user.post(`/api/workouts/${second.id}/finish`);
 
     const fromSecond = await user
-      .get(`/api/exercises/${pushUpId}/progress`)
+      .get(`/api/exercises/${userPushUpId}/progress`)
       .query({ from: '2026-06-02T00:00:00Z' });
     expect(
       fromSecond.body.history.map(
@@ -296,7 +338,7 @@ describe('Progress (e2e)', () => {
     });
 
     const toFirst = await user
-      .get(`/api/exercises/${pushUpId}/progress`)
+      .get(`/api/exercises/${userPushUpId}/progress`)
       .query({ to: '2026-06-01T23:59:59Z' });
     expect(
       toFirst.body.history.map(
@@ -306,19 +348,19 @@ describe('Progress (e2e)', () => {
     expect(toFirst.body.personalBest).toEqual({ bestSet: 10, bestTotal: 10 });
 
     const malformed = await user
-      .get(`/api/exercises/${pushUpId}/progress`)
+      .get(`/api/exercises/${userPushUpId}/progress`)
       .query({ from: 'last-week' });
     expect(malformed.status).toBe(400);
   });
 
   it('keeps progress available for archived custom exercises', async () => {
     const user = await signUpAndIn(context.app, nextEmail());
-    const custom = (
-      await user.post('/api/exercises').send({
-        name: `Archived ${prefix}-${++sequence}`,
-        trackingType: 'reps',
-      })
-    ).body;
+    const archivedLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      `Archived ${prefix}`,
+    );
+    const custom = await addLibraryExercise(user, archivedLibraryId);
     const workout = (await user.post('/api/workouts')).body;
     await user
       .post(`/api/workouts/${workout.id}/sets`)

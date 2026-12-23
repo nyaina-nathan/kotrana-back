@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PasswordHasher } from '@nestjs/authentication';
@@ -52,4 +53,38 @@ export async function signUpAndIn(
     throw new Error(`Login failed with ${loggedIn.status}`);
   }
   return agent;
+}
+
+export async function createTestLibraryExercise(
+  prisma: PrismaService,
+  idPrefix: string,
+  name: string,
+  input: { trackingMuscles?: string[] } = {},
+): Promise<string> {
+  const id = `${idPrefix}-${randomUUID()}`;
+  await prisma.library_exercises.create({
+    data: {
+      id,
+      name,
+      primary_muscles: input.trackingMuscles ?? ['chest'],
+      equipment: 'body only',
+      level: 'beginner',
+      instructions: [`Do ${name}`],
+      images: [],
+    },
+  });
+  return id;
+}
+
+export async function addLibraryExercise(
+  agent: TestAgent,
+  libraryExerciseId: string,
+): Promise<{ id: string; name: string; trackingType: string }> {
+  const added = await agent.post('/api/exercises').send({ libraryExerciseId });
+  if (added.status !== 201) {
+    throw new Error(
+      `Adding exercise failed with ${added.status}: ${JSON.stringify(added.body)}`,
+    );
+  }
+  return added.body;
 }

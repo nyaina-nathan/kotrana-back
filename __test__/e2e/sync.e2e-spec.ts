@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import {
+  addLibraryExercise,
   createTestApp,
+  createTestLibraryExercise,
   signUpAndIn,
   uniquePrefix,
   type TestAgent,
@@ -21,7 +23,10 @@ const days = {
 describe('Sync (e2e)', () => {
   let context: TestApp;
   let sequence = 0;
+  let pushUpLibraryId: string;
+  let plankLibraryId: string;
   const prefix = uniquePrefix('sync-e2e');
+  const libraryPrefix = `${prefix}-library`;
   const nextEmail = () => `${prefix}-${++sequence}@example.com`;
   const nextName = (label: string) => `${label} ${prefix}-${++sequence}`;
 
@@ -33,8 +38,30 @@ describe('Sync (e2e)', () => {
     return agent.post('/api/sync').send({ cursor, changes });
   }
 
+  async function exercisesFor(user: TestAgent): Promise<{
+    pushUp: { id: string; name: string };
+    plank: { id: string; name: string };
+  }> {
+    const pushUp = await addLibraryExercise(user, pushUpLibraryId);
+    const plank = await addLibraryExercise(user, plankLibraryId);
+    await user
+      .patch(`/api/exercises/${plank.id}`)
+      .send({ trackingType: 'duration' });
+    return { pushUp, plank };
+  }
+
   beforeAll(async () => {
     context = await createTestApp();
+    pushUpLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      'Push-up',
+    );
+    plankLibraryId = await createTestLibraryExercise(
+      context.prisma,
+      libraryPrefix,
+      'Plank',
+    );
   });
 
   afterAll(async () => {
@@ -43,6 +70,9 @@ describe('Sync (e2e)', () => {
     });
     await context.prisma.users.deleteMany({
       where: { email: { startsWith: prefix } },
+    });
+    await context.prisma.library_exercises.deleteMany({
+      where: { id: { startsWith: libraryPrefix } },
     });
     await context.app.close();
   });
@@ -54,174 +84,48 @@ describe('Sync (e2e)', () => {
     expect(response.status).toBe(401);
   });
 
-  it('includes built-in exercises when starting from cursor 0', async () => {
+  it('pulls exercises added through the API and rejects client-managed exercise changes', async () => {
     const user = await newUser();
+    const { pushUp } = await exercisesFor(user);
     const first = await pull(user, 0);
     expect(first.status).toBe(200);
     expect(first.body.rejected).toEqual([]);
-    expect(Array.isArray(first.body.builtinExercises)).toBe(true);
-    expect(first.body.builtinExercises).toEqual(
+    expect(first.body).not.toHaveProperty('builtinExercises');
+    expect(first.body.changes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: expect.any(String),
-          name: 'Push-up',
-          trackingType: 'reps',
-        }),
-        expect.objectContaining({
-          name: 'Plank',
-          trackingType: 'duration',
+          entity: 'exercise',
+          id: pushUp.id,
+          op: 'upsert',
+          data: {
+            name: 'Push-up',
+            trackingType: 'reps',
+            isCustom: true,
+            archivedAt: null,
+          },
         }),
       ]),
     );
 
-    // Once the client has a cursor, the static built-in library is not resent.
-    const second = await pull(user, 1);
-    expect(second.body.builtinExercises).toBeUndefined();
-  });
-
-  it('creates custom data with client UUIDs in dependency order and pulls it back', async () => {
-    const user = await newUser();
-    const exercises = await user.get('/api/exercises');
-    const plank = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Plank',
-    );
-    const exerciseId = randomUUID();
-    const workoutId = randomUUID();
-    const setId = randomUUID();
-    const exerciseName = nextName('Synced exercise');
-
-    const response = await pull(user, 0, [
+    const rejected = await pull(user, first.body.cursor, [
       {
-        entity: 'set',
-        id: setId,
+        entity: 'exercise',
+        id: randomUUID(),
         op: 'upsert',
-        data: {
-          workoutId,
-          exerciseId,
-          position: 3,
-          reps: 12,
-          durationSeconds: null,
-          weightKg: 12.5,
-          weightUnit: 'lbs',
-        },
-      },
-      {
-        entity: 'workout',
-        id: workoutId,
-        op: 'upsert',
-        data: {
-          performedAt: '2026-07-01T10:00:00.000Z',
-          finishedAt: null,
-          durationMinutes: 0,
-          notes: 'Offline',
-        },
+        data: { name: nextName('Client exercise'), trackingType: 'reps' },
       },
       {
         entity: 'exercise',
-        id: exerciseId,
-        op: 'upsert',
-        data: { name: exerciseName, trackingType: 'reps' },
-      },
-      {
-        entity: 'set',
-        id: randomUUID(),
-        op: 'upsert',
-        data: {
-          workoutId,
-          exerciseId: plank.id,
-          position: 4,
-          reps: null,
-          durationSeconds: 45,
-          weightKg: null,
-        },
+        id: pushUp.id,
+        op: 'delete',
       },
     ]);
-    expect(response.status).toBe(200);
-    expect(response.body.rejected).toEqual([]);
-    expect(response.body.hasMore).toBe(false);
-    expect(response.body.changes).toHaveLength(4);
-    expect(response.body.cursor).toBe(
-      response.body.changes[response.body.changes.length - 1].seq,
-    );
-    const seqs = response.body.changes.map(
-      (change: { seq: number }) => change.seq,
-    );
-    expect(seqs).toEqual([...seqs].sort((a: number, b: number) => a - b));
-
-    const exerciseChange = response.body.changes.find(
-      (change: { entity: string; id: string }) =>
-        change.entity === 'exercise' && change.id === exerciseId,
-    );
-    expect(exerciseChange).toMatchObject({
-      entity: 'exercise',
-      id: exerciseId,
-      op: 'upsert',
-      data: {
-        name: exerciseName,
-        trackingType: 'reps',
-        isCustom: true,
-        archivedAt: null,
-      },
-    });
-
-    const workoutChange = response.body.changes.find(
-      (change: { entity: string; id: string }) =>
-        change.entity === 'workout' && change.id === workoutId,
-    );
-    expect(workoutChange).toMatchObject({
-      entity: 'workout',
-      id: workoutId,
-      op: 'upsert',
-      data: {
-        performedAt: '2026-07-01T10:00:00.000Z',
-        finishedAt: null,
-        durationMinutes: 0,
-        notes: 'Offline',
-        updatedAt: expect.any(String),
-      },
-    });
-
-    const setChange = response.body.changes.find(
-      (change: { entity: string; id: string }) =>
-        change.entity === 'set' && change.id === setId,
-    );
-    expect(setChange).toMatchObject({
-      entity: 'set',
-      id: setId,
-      op: 'upsert',
-      data: {
-        workoutId,
-        exerciseId,
-        position: 3,
-        reps: 12,
-        durationSeconds: null,
-        weightKg: 12.5,
-        weightUnit: 'lbs',
-      },
-    });
-
-    const list = await user.get('/api/exercises');
-    expect(
-      list.body.data.find(
-        (exercise: { id: string }) => exercise.id === exerciseId,
-      ),
-    ).toMatchObject({ name: exerciseName, trackingType: 'reps' });
-    const workout = await user.get(`/api/workouts/${workoutId}`);
-    expect(workout.status).toBe(200);
-    expect(workout.body.sets).toEqual([
-      expect.objectContaining({
-        id: setId,
-        exerciseId,
-        position: 3,
-        reps: 12,
-        weightKg: 12.5,
-        weightUnit: 'lbs',
-      }),
-      expect.objectContaining({
-        position: 4,
-        durationSeconds: 45,
-        weightUnit: 'kg',
-      }),
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.accepted).toEqual([]);
+    expect(rejected.body.changes).toEqual([]);
+    expect(rejected.body.rejected).toEqual([
+      expect.objectContaining({ code: 'forbidden' }),
+      expect.objectContaining({ code: 'forbidden' }),
     ]);
   });
 
@@ -301,17 +205,11 @@ describe('Sync (e2e)', () => {
 
   it('is idempotent when replaying the same batch', async () => {
     const user = await newUser();
-    const exerciseId = randomUUID();
+    const { pushUp } = await exercisesFor(user);
+    const exerciseId = pushUp.id;
     const workoutId = randomUUID();
     const setId = randomUUID();
-    const exerciseName = nextName('Replay exercise');
     const batch = [
-      {
-        entity: 'exercise',
-        id: exerciseId,
-        op: 'upsert',
-        data: { name: exerciseName, trackingType: 'reps' },
-      },
       {
         entity: 'workout',
         id: workoutId,
@@ -349,7 +247,7 @@ describe('Sync (e2e)', () => {
     const userId = me.body.id;
     expect(
       await context.prisma.exercises.count({ where: { user_id: userId } }),
-    ).toBe(1);
+    ).toBe(2);
     expect(
       await context.prisma.workouts.count({ where: { user_id: userId } }),
     ).toBe(1);
@@ -367,18 +265,13 @@ describe('Sync (e2e)', () => {
 
   it('propagates soft deletes as delete tombstones and ignores unknown deletes', async () => {
     const user = await newUser();
-    const exerciseId = randomUUID();
+    const { pushUp } = await exercisesFor(user);
+    const exerciseId = pushUp.id;
     const splitId = randomUUID();
     const workoutId = randomUUID();
     const setId = randomUUID();
 
     const created = await pull(user, 0, [
-      {
-        entity: 'exercise',
-        id: exerciseId,
-        op: 'upsert',
-        data: { name: nextName('Deletable exercise'), trackingType: 'reps' },
-      },
       {
         entity: 'split',
         id: splitId,
@@ -412,12 +305,14 @@ describe('Sync (e2e)', () => {
     ]);
     expect(created.body.rejected).toEqual([]);
     const cursor = created.body.cursor;
+    expect((await user.delete(`/api/exercises/${exerciseId}`)).status).toBe(
+      204,
+    );
 
     const deleted = await pull(user, cursor, [
       { entity: 'split', id: splitId, op: 'delete' },
       { entity: 'workout', id: workoutId, op: 'delete' },
       { entity: 'set', id: setId, op: 'delete' },
-      { entity: 'exercise', id: exerciseId, op: 'delete' },
       { entity: 'workout', id: randomUUID(), op: 'delete' },
     ]);
     expect(deleted.status).toBe(200);
@@ -557,24 +452,8 @@ describe('Sync (e2e)', () => {
   it('collects rejects without aborting valid changes in the same batch', async () => {
     const user = await newUser();
     const other = await newUser();
-    const otherExerciseId = randomUUID();
-    const otherExercise = await pull(other, 0, [
-      {
-        entity: 'exercise',
-        id: otherExerciseId,
-        op: 'upsert',
-        data: { name: nextName('Other exercise'), trackingType: 'reps' },
-      },
-    ]);
-    expect(otherExercise.body.rejected).toEqual([]);
-
-    const exercises = await user.get('/api/exercises');
-    const pushUp = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Push-up',
-    );
-    const plank = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Plank',
-    );
+    const { pushUp, plank } = await exercisesFor(user);
+    const { pushUp: otherExercise } = await exercisesFor(other);
 
     const deletedWorkoutId = randomUUID();
     const deletedWorkout = await pull(user, 0, [
@@ -594,37 +473,23 @@ describe('Sync (e2e)', () => {
     expect(deletedWorkout.body.rejected).toEqual([]);
     const cursor = deletedWorkout.body.cursor;
 
-    const validExerciseId = randomUUID();
     const validWorkoutId = randomUUID();
     const validSetId = randomUUID();
-    const exerciseName = nextName('Batch exercise');
-    const splitName = nextName('Batch split');
     const validSplitId = randomUUID();
+    const splitName = nextName('Batch split');
 
     const response = await pull(user, cursor, [
       {
         entity: 'exercise',
-        id: validExerciseId,
-        op: 'upsert',
-        data: { name: exerciseName, trackingType: 'reps' },
-      },
-      {
-        entity: 'exercise',
-        id: randomUUID(),
-        op: 'upsert',
-        data: { name: exerciseName.toUpperCase(), trackingType: 'reps' },
-      },
-      {
-        entity: 'exercise',
-        id: otherExerciseId,
-        op: 'upsert',
-        data: { name: nextName('Hijack'), trackingType: 'reps' },
-      },
-      {
-        entity: 'exercise',
         id: pushUp.id,
         op: 'upsert',
-        data: { name: nextName('Built-in'), trackingType: 'reps' },
+        data: { name: nextName('Edited exercise'), trackingType: 'reps' },
+      },
+      {
+        entity: 'exercise',
+        id: otherExercise.id,
+        op: 'upsert',
+        data: { name: nextName('Hijack'), trackingType: 'reps' },
       },
       {
         entity: 'split',
@@ -655,7 +520,7 @@ describe('Sync (e2e)', () => {
         op: 'upsert',
         data: {
           workoutId: validWorkoutId,
-          exerciseId: validExerciseId,
+          exerciseId: pushUp.id,
           position: 2,
           reps: 10,
           durationSeconds: null,
@@ -694,7 +559,7 @@ describe('Sync (e2e)', () => {
         op: 'upsert',
         data: {
           workoutId: deletedWorkoutId,
-          exerciseId: validExerciseId,
+          exerciseId: pushUp.id,
           position: 1,
           reps: 10,
           durationSeconds: null,
@@ -708,7 +573,6 @@ describe('Sync (e2e)', () => {
       response.body.rejected.map((item: { code: string }) => item.code).sort(),
     ).toEqual(
       [
-        'duplicate_name',
         'duplicate_name',
         'forbidden',
         'forbidden',
@@ -728,16 +592,10 @@ describe('Sync (e2e)', () => {
     expect(
       response.body.rejected.some(
         (item: { id: string; code: string }) =>
-          item.id === otherExerciseId && item.code === 'forbidden',
+          item.id === otherExercise.id && item.code === 'forbidden',
       ),
     ).toBe(true);
 
-    const exerciseList = await user.get('/api/exercises');
-    expect(
-      exerciseList.body.data.find(
-        (exercise: { id: string }) => exercise.id === validExerciseId,
-      ),
-    ).toBeDefined();
     const splitList = await user.get('/api/splits');
     expect(
       splitList.body.data.find(
@@ -796,10 +654,7 @@ describe('Sync (e2e)', () => {
 
   it('hides soft-deleted rows from existing REST reads and progress/activity', async () => {
     const user = await newUser();
-    const exercises = await user.get('/api/exercises');
-    const pushUp = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Push-up',
-    );
+    const { pushUp } = await exercisesFor(user);
 
     const workout = (
       await user
@@ -855,11 +710,8 @@ describe('Sync (e2e)', () => {
     const user = await newUser();
     let cursor = 0;
 
-    const createdExercise = await user
-      .post('/api/exercises')
-      .send({ name: nextName('REST exercise'), trackingType: 'reps' });
-    expect(createdExercise.status).toBe(201);
-    const exerciseId = createdExercise.body.id;
+    const createdExercise = await addLibraryExercise(user, pushUpLibraryId);
+    const exerciseId = createdExercise.id;
 
     let sync = await pull(user, cursor);
     expect(sync.body.changes).toEqual([
@@ -872,17 +724,16 @@ describe('Sync (e2e)', () => {
     ]);
     cursor = sync.body.cursor;
 
-    const renamedName = nextName('REST renamed');
     await user
       .patch(`/api/exercises/${exerciseId}`)
-      .send({ name: renamedName });
+      .send({ trackingType: 'duration' });
     sync = await pull(user, cursor);
     expect(sync.body.changes).toEqual([
       expect.objectContaining({
         entity: 'exercise',
         id: exerciseId,
         op: 'upsert',
-        data: expect.objectContaining({ name: renamedName }),
+        data: expect.objectContaining({ trackingType: 'duration' }),
       }),
     ]);
     cursor = sync.body.cursor;
@@ -953,13 +804,16 @@ describe('Sync (e2e)', () => {
     ]);
     cursor = sync.body.cursor;
 
-    const exercises = await user.get('/api/exercises');
-    const pushUp = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Push-up',
-    );
+    const pushUp = await addLibraryExercise(user, pushUpLibraryId);
+    await user
+      .patch(`/api/exercises/${pushUp.id}`)
+      .send({ trackingType: 'reps' });
+    sync = await pull(user, cursor);
+    cursor = sync.body.cursor;
     const set = await user
       .post(`/api/workouts/${workout.body.id}/sets`)
       .send({ exerciseId: pushUp.id, reps: 9 });
+    expect(set.status).toBe(201);
     sync = await pull(user, cursor);
     expect(sync.body.changes).toEqual([
       expect.objectContaining({
@@ -1027,10 +881,7 @@ describe('Sync (e2e)', () => {
 
   it('reports accepted changes and restores sets when a deleted workout is resurrected', async () => {
     const user = await newUser();
-    const exercises = await user.get('/api/exercises');
-    const pushUp = exercises.body.data.find(
-      (exercise: { name: string }) => exercise.name === 'Push-up',
-    );
+    const { pushUp } = await exercisesFor(user);
     const workoutId = randomUUID();
     const setId = randomUUID();
 
@@ -1096,47 +947,13 @@ describe('Sync (e2e)', () => {
     expect(
       restored.body.changes.some(
         (change: { entity: string; id: string; op: string }) =>
-          change.entity === 'set' && change.id === setId && change.op === 'upsert',
+          change.entity === 'set' &&
+          change.id === setId &&
+          change.op === 'upsert',
       ),
     ).toBe(true);
     const detail = await user.get(`/api/workouts/${workoutId}`);
     expect(detail.status).toBe(200);
     expect(detail.body.sets).toHaveLength(1);
-  });
-
-  it('rejects upserting an exercise that was archived on another device', async () => {
-    const user = await newUser();
-    const exerciseId = randomUUID();
-    const name = nextName('Archived exercise');
-    const created = await pull(user, 0, [
-      {
-        entity: 'exercise',
-        id: exerciseId,
-        op: 'upsert',
-        data: { name, trackingType: 'reps' },
-      },
-    ]);
-    expect(created.body.rejected).toEqual([]);
-    const deleted = await pull(user, created.body.cursor, [
-      { entity: 'exercise', id: exerciseId, op: 'delete' },
-    ]);
-    expect(deleted.body.rejected).toEqual([]);
-
-    const resurrect = await pull(user, deleted.body.cursor, [
-      {
-        entity: 'exercise',
-        id: exerciseId,
-        op: 'upsert',
-        data: { name: `${name} renamed`, trackingType: 'reps' },
-      },
-    ]);
-    expect(resurrect.body.accepted).toEqual([]);
-    expect(resurrect.body.rejected).toEqual([
-      expect.objectContaining({
-        entity: 'exercise',
-        id: exerciseId,
-        code: 'archived',
-      }),
-    ]);
   });
 });
